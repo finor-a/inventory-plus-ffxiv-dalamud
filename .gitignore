@@ -1,0 +1,33 @@
+# Local builds and test runs
+bin/
+obj/
+dist/
+artifacts/
+TestResults/
+imgui.ini
+*.log
+*.dmp
+*.dll
+*.pdb
+*.zip
+*.exe
+*.nupkg
+
+# Editors and per-user settings
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.rsuser
+*.DotSettings.user
+*.local.json
+*.local.ps1
+.env
+.env.*
+*.pem
+*.pfx
+*.key
+.DS_Store
+Thumbs.db
+Desktop.ini

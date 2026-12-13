@@ -1,0 +1,16 @@
+{
+  "Author": "InventoryPlus",
+  "Name": "InventoryPlus",
+  "InternalName": "InventoryPlus",
+  "AssemblyVersion": "0.2.2.0",
+  "Punchline": "Sort each bag separately and review marked stacks together.",
+  "Description": "Horizontal inventory toolbar with independent bag sorting, transfers, retainer and NPC sales, and discard. Type /invplus. Preview is on by default.",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "Tags": ["inventory", "retainer", "sorting"],
+  "LoadRequiredState": 0,
+  "LoadSync": false,
+  "CanUnloadAsync": false,
+  "LoadPriority": 0,
+  "AcceptsFeedback": false
+}
