@@ -5,7 +5,7 @@ Select stacks in the standard FINAL FANTASY XIV inventory, sort each bag indepen
 ![Selected stacks and the actions available at a retainer](docs/images/Panel.png)
 
 > [!WARNING]
-> **Live actions** starts off. Leave it off until the preview matches your bags. Sales and discards have no undo. A game update can break inventory handling. [Square Enix prohibits third-party tools](https://na.finalfantasyxiv.com/lodestone/topics/detail/36c4d699763603fadd2e61482b0c5d56cb2e4547) and may take action against accounts that use them.
+> **Live actions** starts off. Leave it off until the preview matches your bags. Sales and discards have no undo. A game update can break inventory handling.
 
 ## Install from a release
 
