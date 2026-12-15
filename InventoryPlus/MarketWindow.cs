@@ -189,7 +189,7 @@ public sealed partial class Plugin
             cfg.HideMarketProhibited = hide;
             Save();
         }
-        Hint("Hide stacks that cannot be listed. Tradable stacks without a price stay visible.");
+        Hint("Hide prohibited and bound items, including used furnishings. Tradable stacks without a price stay visible.");
         ImGui.SameLine();
         ImGui.Checkbox("Priced only", ref onlyPriced);
         Hint("Hide stacks with no known price. The inventory estimate stays unchanged.");

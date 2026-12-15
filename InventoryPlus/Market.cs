@@ -7,12 +7,18 @@ internal sealed record Quote(int? Nq, int? Hq, long Uploaded, long Fetched);
 internal sealed record MarketRow(Stack Stack, int? Unit, string Status, long Uploaded)
 {
     internal long? Total => (long?)Unit * Stack.Key.Count;
+    // Binding belongs to the individual copy, including housing items. The raw
+    // SpiritbondOrCollectability field can be nonzero even below 1% spiritbond.
     internal static bool Eligible(Stack s) => s.Item.Marketable && (s.Key.Flags & ~1) == 0 &&
-        s.Key.Id != 0 && s.Key.Count > 0 && (!s.Item.Gear || s.Key.Bond == 0);
+        s.Key.Id != 0 && s.Key.Count > 0 && s.Key.Bond == 0;
 
     internal static MarketRow Evaluate(Stack s, IReadOnlyDictionary<uint, Quote> book)
     {
-        if (!Eligible(s)) return new(s, null, "Market prohibited", 0);
+        if (!Eligible(s))
+        {
+            bool bound = s.Key.Bond != 0 && (s.Key.Flags & ~1) == 0;
+            return new(s, null, bound ? "Market prohibited (bound)" : "Market prohibited", 0);
+        }
         if (!book.TryGetValue(s.Key.Id, out var quote)) return new(s, null, "No data", 0);
         var price = s.Key.Hq ? quote.Hq : quote.Nq;
         return new(s, price, price.HasValue ? "" : "No listing", quote.Uploaded);

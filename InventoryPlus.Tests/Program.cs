@@ -292,6 +292,20 @@ Check(MarketRow.Evaluate(a, book).Total == null && !MarketRow.Eligible(marketIte
     "Unmarketable and collectable items excluded");
 Check(!MarketRow.Eligible(marketItem with { Item = marketItem.Item with { Gear = true }, Key = a.Key with { Bond = 1 } }),
     "Used bound equipment excluded");
+var wall = new Stack(new Fingerprint(new Slot(0, 3), 1, 1, 0),
+    new Info("Small Shirogane Castle Walls", "Exterior Wall", 123, 4812, false, false, false, 1, 1, true));
+var usedWall = wall with { Key = wall.Key with { Slot = new Slot(10000, 4), Bond = 1, Dye = 9 } };
+var wallPrices = new Dictionary<uint, Quote> { [1] = new(1_069_995, null, 0, 0) };
+var freshRow = MarketRow.Evaluate(wall, wallPrices);
+var boundRow = MarketRow.Evaluate(usedWall, wallPrices);
+Check(freshRow.Total == 1_069_995 && boundRow.Total == null && boundRow.Unit == null &&
+      usedWall.Value == 4812, "Cached quote values only the unbound wall and leaves NPC value unchanged");
+Check(!boundRow.Matches("", false, true) && boundRow.Matches("", false, false) &&
+      !boundRow.Matches("", true, false) && boundRow.Status == "Market prohibited (bound)",
+      "Bound non-equipment is hidden or labelled even with a market price");
+Check(!MarketRow.Eligible(usedWall with { Key = usedWall.Key with { Dye = 0 } }) &&
+      MarketRow.Eligible(wall with { Key = wall.Key with { Dye = 9 } }),
+      "Housing eligibility depends on binding independently of dye");
 var big = normal with { Unit = 999_999_999 };
 Check(big.Total == 2_999_999_997L, "64-bit stack totals");
 var single = premium with { Stack = high with { Key = high.Key with { Count = 1 } } };
@@ -313,7 +327,8 @@ var fixture = new PriceHandler();
 using (var market = new MarketClient(fixture))
 {
     var stacks = Enumerable.Range(1, 201).Select(i => marketItem with { Key = a.Key with { Id = (uint)i } })
-        .Append(high).Append(a with { Key = a.Key with { Id = 303 } }).ToArray();
+        .Append(high).Append(a with { Key = a.Key with { Id = 303 } })
+        .Append(usedWall with { Key = usedWall.Key with { Id = 304 } }).ToArray();
     void FinishPrices()
     {
         if (!SpinWait.SpinUntil(() => { market.Poll(Environment.TickCount64); return !market.Busy; }, 5000))

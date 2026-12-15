@@ -208,6 +208,26 @@ public partial class Plugin
         cfg.HideMarketProhibited = false;
         Frame(3, false);
         if (visibleRows.Length != 140 || marketTotal != 4140) throw new Exception("Market filter cache");
+        var wall = new Stack(new Fingerprint(new Slot(0, 1), 2, 1, 0),
+            new Info("Small Shirogane Castle Walls", "Exterior Wall", 123, 4812, false, false, false, 1, 1, true));
+        var bound = wall with { Key = wall.Key with { Slot = new Slot(10000, 2), Bond = 1, Dye = 9 } };
+        bags = new Snapshot { HomeWorld = 80, WorldName = "Test world", Bags = new Stack?[140], Retainer = new Stack?[175] };
+        bags.Bags[1] = wall;
+        bags.Retainer[2] = bound;
+        ((Dictionary<uint, Quote>)prices.Prices)[2] = new Quote(1_069_995, null, 0, Environment.TickCount64);
+        marketSource = 2;
+        Frame(3, false);
+        if (visibleRows.Length != 2 || pricedCount != 1 || marketTotal != 1_069_995 || MarketHint(bound) != "")
+            throw new Exception("Bound wall received a cached price");
+        cfg.HideMarketProhibited = true;
+        Frame(3, false);
+        if (visibleRows.Length != 1 || visibleRows[0].Stack != wall || visibleTotal != 1_069_995)
+            throw new Exception("Wrong wall hidden");
+        marketSource = 1;
+        Frame(3, false);
+        if (visibleRows.Length != 0 || eligibleCount != 0 || marketTotal != 0)
+            throw new Exception("Bound retainer wall still counted");
+        Console.WriteLine("OK Bound housing items excluded from list, hover quote and totals");
         Console.WriteLine("OK Market clicks, duplicate stacks, retainer, stale and busy slots, review and filters");
     }
     private void NavigationTest()
