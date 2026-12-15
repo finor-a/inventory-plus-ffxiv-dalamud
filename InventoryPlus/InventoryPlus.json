@@ -2,7 +2,7 @@
   "Author": "InventoryPlus",
   "Name": "InventoryPlus",
   "InternalName": "InventoryPlus",
-  "AssemblyVersion": "0.3.2.0",
+  "AssemblyVersion": "0.3.3.0",
   "Punchline": "Check Market Board values, sort bags and review marked stacks.",
   "Description": "Type /invplus for sorting, transfers, NPC sales and discard. Preview is on by default. Open Market value or use /invplus market for home-world estimates via Universalis. This sends world and item IDs to Universalis.",
   "ApplicableVersion": "any",

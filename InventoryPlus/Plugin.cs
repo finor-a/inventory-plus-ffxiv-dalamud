@@ -20,7 +20,6 @@ internal sealed class Settings : IPluginConfiguration
     public int BagSortKey { get; set; }
     public bool BagDescending { get; set; } = true;
     public bool SplitAtGaps { get; set; }
-    public bool HideMarketProhibited { get; set; }
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -143,7 +142,6 @@ public sealed partial class Plugin : IDalamudPlugin
         CloseMarket();
         marketSource = marketSort = 0;
         marketFilter = "";
-        onlyPriced = false;
         scope = default;
         retainerName = "";
         retainerPageSize = 35;

@@ -283,12 +283,12 @@ var quoteJson = """
   {"itemId":4}],"failedItems":[5]}
 """u8.ToArray();
 var book = MarketClient.Parse(quoteJson, [1,2,3,5], 80, 1000);
-var normal = MarketRow.Evaluate(marketItem, book);
-var premium = MarketRow.Evaluate(high, book);
+var normal = MarketRow.Evaluate(marketItem, book) ?? throw new Exception("Missing NQ");
+var premium = MarketRow.Evaluate(high, book) ?? throw new Exception("Missing HQ");
 Check(normal.Unit == 60 && normal.Total == 180 && premium.Total == 300, "Home NQ and HQ listing prices");
 Check(normal.Uploaded == 1234567890000 && book.Count == 3 && !book.ContainsKey(5), "Requested IDs and upload timestamp");
 Check(book[2].Nq == null && book[2].Hq == null && book[3].Nq == null, "Reject zero and other world or region prices");
-Check(MarketRow.Evaluate(a, book).Total == null && !MarketRow.Eligible(marketItem with { Key = a.Key with { Flags = 8 } }),
+Check(MarketRow.Evaluate(a, book) == null && !MarketRow.Eligible(marketItem with { Key = a.Key with { Flags = 8 } }),
     "Unmarketable and collectable items excluded");
 Check(!MarketRow.Eligible(marketItem with { Item = marketItem.Item with { Gear = true }, Key = a.Key with { Bond = 1 } }),
     "Used bound equipment excluded");
@@ -298,31 +298,30 @@ var usedWall = wall with { Key = wall.Key with { Slot = new Slot(10000, 4), Bond
 var wallPrices = new Dictionary<uint, Quote> { [1] = new(1_069_995, null, 0, 0) };
 var freshRow = MarketRow.Evaluate(wall, wallPrices);
 var boundRow = MarketRow.Evaluate(usedWall, wallPrices);
-Check(freshRow.Total == 1_069_995 && boundRow.Total == null && boundRow.Unit == null &&
+Check(freshRow?.Total == 1_069_995 && boundRow == null &&
       usedWall.Value == 4812, "Cached quote values only the unbound wall and leaves NPC value unchanged");
-Check(!boundRow.Matches("", false, true) && boundRow.Matches("", false, false) &&
-      !boundRow.Matches("", true, false) && boundRow.Status == "Market prohibited (bound)",
-      "Bound non-equipment is hidden or labelled even with a market price");
+Check(MarketRow.Priced([usedWall, wall], wallPrices).Single().Stack == wall,
+      "Only the unbound copy appears in the list");
 Check(!MarketRow.Eligible(usedWall with { Key = usedWall.Key with { Dye = 0 } }) &&
       MarketRow.Eligible(wall with { Key = wall.Key with { Dye = 9 } }),
       "Housing eligibility depends on binding independently of dye");
 var big = normal with { Unit = 999_999_999 };
 Check(big.Total == 2_999_999_997L, "64-bit stack totals");
 var single = premium with { Stack = high with { Key = high.Key with { Count = 1 } } };
-var unpricedRow = MarketRow.Evaluate(a, book);
-var noListing = MarketRow.Evaluate(marketItem with { Key = marketItem.Key with { Id = 2 } }, book);
-var noData = MarketRow.Evaluate(marketItem with { Key = marketItem.Key with { Id = 5 } }, book);
-Check(!unpricedRow.Matches("", false, true) && unpricedRow.Matches("", false, false) &&
-      noListing.Matches("", false, true) && noData.Matches("", false, true),
-    "Hide market prohibited keeps eligible items with no listing or missing data");
-Check(!noData.Matches("", true, false) && !noListing.Matches("", true, true) &&
-      normal.Matches("Copper", true, true) && !normal.Matches("other", false, true),
-    "Market eligibility, price and search filters combine independently");
-MarketRow[] toSort = [single, unpricedRow, normal];
-Check(MarketRow.Sort(toSort, 0).SequenceEqual([normal,single,unpricedRow]) &&
-      MarketRow.Sort(toSort, 1).SequenceEqual([single,normal,unpricedRow]), "Unit and stack sort differ");
-Check(MarketRow.Sort(toSort, 2).SequenceEqual([single,normal,unpricedRow]) &&
-      MarketRow.Sort(toSort, 3).SequenceEqual([normal,single,unpricedRow]), "Ascending sort keeps unknown last");
+var noListing = marketItem with { Key = marketItem.Key with { Id = 2 } };
+var noData = marketItem with { Key = marketItem.Key with { Id = 5 } };
+Check(MarketRow.Priced([a, marketItem, noListing, noData, high], book).SequenceEqual([normal, premium]),
+    "Market view excludes prohibited, missing and unlisted items");
+var nqOnly = new Dictionary<uint, Quote> { [1] = new(111, 0, 0, 0) };
+Check(MarketRow.Priced([marketItem, high], nqOnly).Single().Unit == 111,
+    "No zero prices or NQ fallback for an unpriced HQ stack");
+Check(!MarketRow.Priced([marketItem, high], new Dictionary<uint, Quote>()).Any(),
+    "Empty price cache returns no rows");
+MarketRow[] toSort = [single, normal];
+Check(MarketRow.Sort(toSort, 0).SequenceEqual([normal,single]) &&
+      MarketRow.Sort(toSort, 1).SequenceEqual([single,normal]), "Unit and stack sort differ");
+Check(MarketRow.Sort(toSort, 2).SequenceEqual([single,normal]) &&
+      MarketRow.Sort(toSort, 3).SequenceEqual([normal,single]), "Ascending sort by price");
 var fixture = new PriceHandler();
 using (var market = new MarketClient(fixture))
 {

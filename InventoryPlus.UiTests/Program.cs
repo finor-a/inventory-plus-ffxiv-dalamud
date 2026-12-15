@@ -195,19 +195,21 @@ public partial class Plugin
         ApplyMarketClick(ReadSlot, false);
         review = null;
         if (selection.Marked.Count != 1 || marketClick != null) throw new Exception("Review market click");
-        cfg.HideMarketProhibited = true;
-        if (JsonConvert.DeserializeObject<Settings>(JsonConvert.SerializeObject(cfg))?.HideMarketProhibited != true)
-            throw new Exception("Filter persistence");
+        // A live inventory scan replaces the snapshot, invalidating the market view.
+        bags = new Snapshot { HomeWorld = bags.HomeWorld, WorldName = bags.WorldName,
+            Bags = [.. bags.Bags], Retainer = [.. bags.Retainer] };
         var first = bags.Bags[0]!;
         bags.Bags[0] = first with { Item = first.Item with { Marketable = false } };
         bags.Bags[1] = first with { Key = bags.Bags[1]!.Key with { Id = 999 } };
         marketSource = 0;
         Frame(3, false);
-        if (visibleRows.Length != 139 || marketTotal != 4140 || visibleRows[^1].Status != "No data")
-            throw new Exception("Market prohibited filter removed items with unknown prices");
-        cfg.HideMarketProhibited = false;
+        if (visibleRows.Length != 138 || pricedCount != 138 || marketTotal != 4140 || visibleTotal != 4140)
+            throw new Exception("Market list includes prohibited or unpriced stacks");
+        marketFilter = "unmatched";
         Frame(3, false);
-        if (visibleRows.Length != 140 || marketTotal != 4140) throw new Exception("Market filter cache");
+        if (visibleRows.Length != 0 || visibleTotal != 0 || marketTotal != 4140)
+            throw new Exception("Search subtotal changed market estimate");
+        marketFilter = "";
         var wall = new Stack(new Fingerprint(new Slot(0, 1), 2, 1, 0),
             new Info("Small Shirogane Castle Walls", "Exterior Wall", 123, 4812, false, false, false, 1, 1, true));
         var bound = wall with { Key = wall.Key with { Slot = new Slot(10000, 2), Bond = 1, Dye = 9 } };
@@ -217,18 +219,16 @@ public partial class Plugin
         ((Dictionary<uint, Quote>)prices.Prices)[2] = new Quote(1_069_995, null, 0, Environment.TickCount64);
         marketSource = 2;
         Frame(3, false);
-        if (visibleRows.Length != 2 || pricedCount != 1 || marketTotal != 1_069_995 || MarketHint(bound) != "")
+        if (visibleRows.Length != 1 || pricedCount != 1 || marketTotal != 1_069_995 || MarketHint(bound) != "")
             throw new Exception("Bound wall received a cached price");
-        cfg.HideMarketProhibited = true;
-        Frame(3, false);
         if (visibleRows.Length != 1 || visibleRows[0].Stack != wall || visibleTotal != 1_069_995)
             throw new Exception("Wrong wall hidden");
         marketSource = 1;
         Frame(3, false);
-        if (visibleRows.Length != 0 || eligibleCount != 0 || marketTotal != 0)
+        if (visibleRows.Length != 0 || pricedCount != 0 || marketTotal != 0)
             throw new Exception("Bound retainer wall still counted");
         Console.WriteLine("OK Bound housing items excluded from list, hover quote and totals");
-        Console.WriteLine("OK Market clicks, duplicate stacks, retainer, stale and busy slots, review and filters");
+        Console.WriteLine("OK Market clicks, duplicate stacks, retainer, stale and busy slots, review and priced stacks");
     }
     private void NavigationTest()
     {

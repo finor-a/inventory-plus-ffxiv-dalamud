@@ -4,34 +4,32 @@ using System.Text.Json;
 namespace InventoryPlus;
 
 internal sealed record Quote(int? Nq, int? Hq, long Uploaded, long Fetched);
-internal sealed record MarketRow(Stack Stack, int? Unit, string Status, long Uploaded)
+internal readonly record struct MarketRow(Stack Stack, int Unit, long Uploaded)
 {
-    internal long? Total => (long?)Unit * Stack.Key.Count;
+    internal long Total => (long)Unit * Stack.Key.Count;
     // Binding belongs to the individual copy, including housing items. The raw
     // SpiritbondOrCollectability field can be nonzero even below 1% spiritbond.
     internal static bool Eligible(Stack s) => s.Item.Marketable && (s.Key.Flags & ~1) == 0 &&
         s.Key.Id != 0 && s.Key.Count > 0 && s.Key.Bond == 0;
 
-    internal static MarketRow Evaluate(Stack s, IReadOnlyDictionary<uint, Quote> book)
+    internal static MarketRow? Evaluate(Stack s, IReadOnlyDictionary<uint, Quote> book)
     {
-        if (!Eligible(s))
-        {
-            bool bound = s.Key.Bond != 0 && (s.Key.Flags & ~1) == 0;
-            return new(s, null, bound ? "Market prohibited (bound)" : "Market prohibited", 0);
-        }
-        if (!book.TryGetValue(s.Key.Id, out var quote)) return new(s, null, "No data", 0);
+        if (!Eligible(s) || !book.TryGetValue(s.Key.Id, out var quote)) return null;
         var price = s.Key.Hq ? quote.Hq : quote.Nq;
-        return new(s, price, price.HasValue ? "" : "No listing", quote.Uploaded);
+        return price is > 0 ? new MarketRow(s, price.Value, quote.Uploaded) : null;
     }
 
-    internal bool Matches(string search, bool pricedOnly, bool hideProhibited) =>
-        (!pricedOnly || Unit.HasValue) && (!hideProhibited || Eligible(Stack)) && Stack.Matches(search);
+    internal static IEnumerable<MarketRow> Priced(IEnumerable<Stack> stacks, IReadOnlyDictionary<uint, Quote> book)
+    {
+        foreach (var stack in stacks)
+            if (Evaluate(stack, book) is {} row) yield return row;
+    }
 
     internal static MarketRow[] Sort(IEnumerable<MarketRow> rows, int mode) => (mode switch
     {
         1 => rows.OrderByDescending(x => x.Unit),
-        2 => rows.OrderBy(x => !x.Total.HasValue).ThenBy(x => x.Total),
-        3 => rows.OrderBy(x => !x.Unit.HasValue).ThenBy(x => x.Unit),
+        2 => rows.OrderBy(x => x.Total),
+        3 => rows.OrderBy(x => x.Unit),
         4 => rows.OrderBy(x => x.Stack.Name, StringComparer.OrdinalIgnoreCase),
         5 => rows.OrderByDescending(x => x.Stack.Key.Count),
         _ => rows.OrderByDescending(x => x.Total)
