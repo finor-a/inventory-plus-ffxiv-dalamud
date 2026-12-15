@@ -21,6 +21,33 @@ function Invoke-InventoryTests([string] $Project, [string] $Framework) {
     Invoke-DotnetChecked "./$Project/bin/Release/$Framework/$Project.dll"
 }
 
+# Keep the full-size README images. Export a separate set for the installer.
+function Export-InstallerImage([string] $Source, [string] $Target, [int] $MaxWidth, [int] $MaxHeight) {
+    $src = [Drawing.Image]::FromFile($Source)
+    try {
+        $ratio = [Math]::Min(1.0, [Math]::Min($MaxWidth / $src.Width, $MaxHeight / $src.Height))
+        $width = [int][Math]::Round($src.Width * $ratio)
+        $height = [int][Math]::Round($src.Height * $ratio)
+        $bitmap = [Drawing.Bitmap]::new($width, $height, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        try {
+            $g = [Drawing.Graphics]::FromImage($bitmap)
+            try {
+                $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $g.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                $g.DrawImage($src, [Drawing.Rectangle]::new(0, 0, $width, $height))
+            } finally { $g.Dispose() }
+            $bitmap.Save($Target, [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $bitmap.Dispose() }
+    } finally { $src.Dispose() }
+    $check = [Drawing.Bitmap]::new($Target)
+    try {
+        if ($check.Width -gt $MaxWidth -or $check.Height -gt $MaxHeight -or
+            ($MaxWidth -eq $MaxHeight -and $check.Width -ne $check.Height)) {
+            throw "Invalid installer image dimensions for $Target"
+        }
+    } finally { $check.Dispose() }
+}
+
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $originalFont = $env:INVENTORYPLUS_TEST_FONT
 try {
@@ -51,7 +78,8 @@ try {
     $dist = (New-Item -ItemType Directory -Force -Path 'dist').FullName
     $base = "https://github.com/$Repository"
     $index = "$base/releases/latest/download/repo.json"
-    $download = "$base/releases/download/$tag/InventoryPlus.zip"
+    $release = "$base/releases/download/$tag"
+    $download = "$release/InventoryPlus.zip"
     $manifest.RepoUrl = $base
     # Dev plugins read the local file. Installed plugins use the tagged URL.
     $icon = [IO.File]::ReadAllBytes("$outDir/images/icon.png")
@@ -59,10 +87,15 @@ try {
         [BitConverter]::ToString($icon, 16, 8) -ne '00-00-02-00-00-00-02-00') {
         throw 'Expected a 512 x 512 PNG in docs/images/icon.png.'
     }
-    $manifest.IconUrl = "https://raw.githubusercontent.com/$Repository/$tag/docs/images/icon.png"
-    $manifest.ImageUrls = @('Panel', 'Market', 'Sort', 'Protection', 'Discard' | ForEach-Object {
-        if (!(Test-Path -LiteralPath "docs/images/$_.png")) { throw "Missing preview image $_" }
-        "https://raw.githubusercontent.com/$Repository/$tag/docs/images/$_.png"
+    Add-Type -AssemblyName System.Drawing
+    Export-InstallerImage "$outDir/images/icon.png" "$dist/icon.png" 256 256
+    $manifest.IconUrl = "$release/icon.png"
+    $previews = @('Market', 'Panel', 'Sort', 'Protection', 'Discard')
+    $manifest.ImageUrls = @(for ($i = 0; $i -lt $previews.Count; $i++) {
+        $file = "image$($i + 1).png"
+        $source = (Resolve-Path -LiteralPath "docs/images/$($previews[$i]).png").Path
+        Export-InstallerImage $source "$dist/$file" 730 380
+        "$release/$file"
     })
 
     # Include exactly the plugin files. Never distribute the test or host libraries.
@@ -84,7 +117,7 @@ try {
     $manifest.DownloadLinkUpdate = $download
     $manifest.LastUpdate = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds().ToString()
     ConvertTo-Json -InputObject @($manifest) -Depth 10 | Set-Content "$dist/repo.json" -Encoding utf8NoBOM
-    @('InventoryPlus.zip', 'repo.json') | ForEach-Object {
+    @('InventoryPlus.zip', 'repo.json', 'icon.png', 'image1.png', 'image2.png', 'image3.png', 'image4.png', 'image5.png') | ForEach-Object {
         $digest = (Get-FileHash -LiteralPath "$dist/$_" -Algorithm SHA256).Hash.ToLowerInvariant()
         "$digest  $_"
     } | Set-Content "$dist/SHA256SUMS.txt" -Encoding ascii

@@ -58,6 +58,8 @@ jobs:
             dist/repo.json
             dist/SHA256SUMS.txt
             dist/release-notes.md
+            dist/icon.png
+            dist/image*.png
 
   publish:
     name: Publish GitHub release
@@ -89,6 +91,12 @@ jobs:
           $existing = git ls-remote --refs --tags "https://github.com/$repo.git" "refs/tags/$tag"
           if ($LASTEXITCODE -ne 0) { throw 'Cannot check tags.' }
           if ($existing) { throw "Tag $tag already exists. Bump the plugin version before releasing again." }
-          gh release create $tag InventoryPlus.zip repo.json SHA256SUMS.txt --repo $repo --target $env:GITHUB_SHA --latest --title "InventoryPlus $tag" --notes-file release-notes.md
+          $assets = @('InventoryPlus.zip', 'repo.json', 'icon.png', 'image1.png', 'image2.png', 'image3.png', 'image4.png', 'image5.png')
+          $checks = Get-Content -LiteralPath SHA256SUMS.txt
+          foreach ($file in $assets) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ("$hash  $file" -cnotin $checks) { throw "Release asset mismatch for $file" }
+          }
+          gh release create $tag @assets SHA256SUMS.txt --repo $repo --target $env:GITHUB_SHA --latest --title "InventoryPlus $tag" --notes-file release-notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
           Get-Content -Raw release-notes.md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
