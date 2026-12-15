@@ -26,7 +26,7 @@
 Copy this repository URL.
 
 ```text
-https://github.com/finor-a/inventory-plus-ffxiv-dalamud/releases/latest/download/repo.json
+https://raw.githubusercontent.com/finor-a/inventory-plus-ffxiv-dalamud/master/repo.json
 ```
 
 1. In FFXIV, type `/xlsettings` and open **Experimental → Custom Plugin Repositories**.
