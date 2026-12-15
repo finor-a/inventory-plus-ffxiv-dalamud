@@ -53,7 +53,7 @@ try {
     $index = "$base/releases/latest/download/repo.json"
     $download = "$base/releases/download/$tag/InventoryPlus.zip"
     $manifest.RepoUrl = $base
-    $manifest.ImageUrls = @('Panel', 'Sort', 'Protection', 'Discard' | ForEach-Object {
+    $manifest.ImageUrls = @('Panel', 'Market', 'Sort', 'Protection', 'Discard' | ForEach-Object {
         if (!(Test-Path -LiteralPath "docs/images/$_.png")) { throw "Missing preview image $_" }
         "https://raw.githubusercontent.com/$Repository/$tag/docs/images/$_.png"
     })
@@ -93,6 +93,10 @@ $index
 
 Open **/xlplugins** and install InventoryPlus. Open your bags and type **/invplus**.
 Keep only one copy enabled if you previously used a development build.
+
+Open **Market value** or type **/invplus market** to estimate bag and retainer values.
+This optional view requests home-world listing prices from Universalis using world and item IDs.
+Estimates are before tax and exclude stacks without a price.
 
 **Experimental third-party plugin.** Start in preview mode. Sales and discards have no undo.
 [Read the usage and protection guide]($base/blob/$tag/docs/GUIDE.md) before enabling live actions.

@@ -73,7 +73,7 @@ public sealed partial class Plugin : IDalamudPlugin
         game = new Game(client, player, conditions, gui, data);
         commands.AddHandler(Command, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open InventoryPlus with your bags. /invplus stop cancels pending requests."
+            HelpMessage = "Open InventoryPlus with your bags. /invplus market opens Universalis estimates. /invplus stop cancels pending actions."
         });
         framework.Update += Update;
         menus.OnMenuOpened += OnMenu;
@@ -91,6 +91,7 @@ public sealed partial class Plugin : IDalamudPlugin
         menus.OnMenuOpened -= OnMenu;
         commands.RemoveHandler(Command);
         Reset();
+        prices.Dispose();
     }
     private void Save() => pi.SavePluginConfig(cfg);
     private void Show()
@@ -104,12 +105,18 @@ public sealed partial class Plugin : IDalamudPlugin
         open = true;
         nextScan = 0;
     }
-    private void OnCommand(string _, string args)
+    private void OnCommand(string command, string args)
     {
         if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase))
         {
             Stop("Stopped. A request already sent may still complete.");
             armed = false;
+        }
+        else if (args.Trim().Equals("market", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!game.TryScope(out _, out _)) { chat.Print("[InventoryPlus] Open your bags first."); return; }
+            fault = false;
+            OpenMarket();
         }
         else Show();
     }
@@ -131,6 +138,10 @@ public sealed partial class Plugin : IDalamudPlugin
         if (active != null || arranging != null) Stop("Window or session changed. Check your last stack.");
         else Stop("");
         bags = new();
+        CloseMarket();
+        marketSource = marketSort = 0;
+        marketFilter = "";
+        onlyPriced = false;
         scope = default;
         retainerName = "";
         retainerPageSize = 35;
@@ -201,7 +212,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 if (batch.Finished) Stop(batch.Error ?? "Finished.");
                 return;
             }
-            if (now >= nextScan && (open || selection.Marked.Count != 0 || needGrid))
+            if (now >= nextScan && (open || marketOpen || selection.Marked.Count != 0 || needGrid))
             {
                 bags = game.Scan(scope);
                 int before = selection.Marked.Count;

@@ -25,6 +25,8 @@ public sealed partial class Plugin
                 PaintGrids(game.Grids(bags), io.KeyCtrl, io.KeyShift);
             else drag = null;
 
+            if (marketOpen) DrawMarket();
+
             var view = ImGui.GetMainViewport();
             float unit = ImGui.GetFontSize();
             float width = Math.Min(unit * 46, view.Size.X - 28);
@@ -146,6 +148,7 @@ public sealed partial class Plugin
                 {
                     var item = hover;
                     ImGui.SetTooltip($"{item.Name}  x{item.Key.Count}\n{item.Item.Category}  |  {item.Value:N0} base gil" +
+                        MarketHint(item) +
                         (Rules.Locked.Contains(item.Key.Id) ? "\nLocked" : ""));
                 }
                 if (ctrl && !ImGui.GetIO().WantTextInput && ImGui.IsKeyPressed(ImGuiKey.A, false))

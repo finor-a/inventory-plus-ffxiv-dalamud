@@ -123,7 +123,11 @@ public sealed partial class Plugin
             ImGui.TextDisabled(section == 0 ? "Filter source" : "Sort target");
         }
         if (section == 1) SortControls();
-        else SelectionPanel();
+        else
+        {
+            SelectionPanel();
+            MarketButton();
+        }
     }
 
     private void SelectionPanel()

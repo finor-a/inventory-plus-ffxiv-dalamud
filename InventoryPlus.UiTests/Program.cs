@@ -106,9 +106,40 @@ public partial class Plugin
         p.NavigationTest();
         p.InputCursorTest();
         p.OverlayTest();
+        p.MarketWindowTest();
+        p.prices.Dispose();
         ImGui.DestroyContext();
     }
     static partial void Capture(string mode,Vector2 size);
+    private void MarketWindowTest()
+    {
+        bags.HomeWorld = 80;
+        bags.WorldName = "Test world";
+        scope = new Scope(5, 6, 8, 0, 7);
+        bags.Bags = new Stack?[140];
+        bags.Retainer = new Stack?[175];
+        var item = new Info("Copper Ore", "Stone", 1, 2, false, false, false, 1, 1, true);
+        for (int i = 0; i < 140; i++)
+            bags.Bags[i] = new Stack(new Fingerprint(new Slot(i / 35, i % 35), 1, 3, 0), item);
+        bags.Retainer[0] = new Stack(new Fingerprint(new Slot(10000, 0), 1, 2, 1), item);
+        prices.Request(80, [], 0, false);
+        ((Dictionary<uint, Quote>)prices.Prices)[1] = new Quote(10, 90, 0, Environment.TickCount64);
+        OpenMarket();
+        nextQuoteCheck = long.MaxValue;
+        for (int i = 0; i < 5; i++)
+        {
+            marketSource = i < 2 ? 0 : i == 2 ? 1 : 2;
+            marketFilter = i == 4 ? "unmatched" : "";
+            ImGui.NewFrame();
+            DrawMarket();
+            ImGui.Render();
+            if (marketTotal != (i < 2 ? 4200 : i == 2 ? 180 : 4380) ||
+                visibleRows.Length != (i < 2 ? 140 : i == 2 ? 1 : i == 3 ? 141 : 0) || prices.Busy)
+                throw new Exception("Market window source, filter or totals");
+        }
+        CloseMarket();
+        Console.WriteLine("OK Market window, bags, retainer, combined and filtered views");
+    }
     private void NavigationTest()
     {
         section=0;

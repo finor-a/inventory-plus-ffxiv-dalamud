@@ -19,7 +19,7 @@ internal readonly record struct Fingerprint(Slot Slot, uint Id, int Count, byte 
     internal bool Melded => (M0 | M1 | M2 | M3 | M4) != 0;
 }
 internal sealed record Info(string Name, string Category, uint Icon, uint Price, bool Gear,
-    bool Unique, bool Indisposable, byte Rarity, uint Level);
+    bool Unique, bool Indisposable, byte Rarity, uint Level, bool Marketable = false);
 internal sealed record Stack(Fingerprint Key, Info Item, bool Gearset = false)
 {
     internal Slot Location => Key.Slot;

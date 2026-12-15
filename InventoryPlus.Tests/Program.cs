@@ -272,4 +272,76 @@ for (int trial=0; trial<300; trial++)
     if (!Simulate(sorted,trial%4>=2,rr)) throw new Exception("Sort run failed");
 }
 Check(true, "300 seeded random layouts, both directions, gap modes, player and retainer page widths");
+var marketItem = a with { Item = a.Item with { Marketable = true } };
+var high = hq with { Item = marketItem.Item };
+var quoteJson = """
+{"results":[
+  {"itemId":1,"nq":{"minListing":{"world":{"price":60,"worldId":null},"dc":{"price":1}}},
+   "hq":{"minListing":{"world":{"price":100}}},"worldUploadTimes":[{"worldId":80,"timestamp":1234567890000}]},
+  {"itemId":2,"nq":{"minListing":{"world":null,"region":{"price":8}}},"hq":{"minListing":{"world":{"price":0}}}},
+  {"itemId":3,"nq":{"minListing":{"world":{"price":123,"worldId":4}}}},
+  {"itemId":4}],"failedItems":[5]}
+"""u8.ToArray();
+var book = MarketClient.Parse(quoteJson, [1,2,3,5], 80, 1000);
+var normal = MarketRow.Evaluate(marketItem, book);
+var premium = MarketRow.Evaluate(high, book);
+Check(normal.Unit == 60 && normal.Total == 180 && premium.Total == 300, "Home NQ and HQ listing prices");
+Check(normal.Uploaded == 1234567890000 && book.Count == 3 && !book.ContainsKey(5), "Requested IDs and upload timestamp");
+Check(book[2].Nq == null && book[2].Hq == null && book[3].Nq == null, "Reject zero and other world or region prices");
+Check(MarketRow.Evaluate(a, book).Total == null && !MarketRow.Eligible(marketItem with { Key = a.Key with { Flags = 8 } }),
+    "Unmarketable and collectable items excluded");
+Check(!MarketRow.Eligible(marketItem with { Item = marketItem.Item with { Gear = true }, Key = a.Key with { Bond = 1 } }),
+    "Used bound equipment excluded");
+var big = normal with { Unit = 999_999_999 };
+Check(big.Total == 2_999_999_997L, "64-bit stack totals");
+var single = premium with { Stack = high with { Key = high.Key with { Count = 1 } } };
+var unpricedRow = MarketRow.Evaluate(a, book);
+MarketRow[] toSort = [single, unpricedRow, normal];
+Check(MarketRow.Sort(toSort, 0).SequenceEqual([normal,single,unpricedRow]) &&
+      MarketRow.Sort(toSort, 1).SequenceEqual([single,normal,unpricedRow]), "Unit and stack sort differ");
+Check(MarketRow.Sort(toSort, 2).SequenceEqual([single,normal,unpricedRow]) &&
+      MarketRow.Sort(toSort, 3).SequenceEqual([normal,single,unpricedRow]), "Ascending sort keeps unknown last");
+var fixture = new PriceHandler();
+using (var market = new MarketClient(fixture))
+{
+    var stacks = Enumerable.Range(1, 201).Select(i => marketItem with { Key = a.Key with { Id = (uint)i } })
+        .Append(high).Append(a with { Key = a.Key with { Id = 303 } }).ToArray();
+    void FinishPrices()
+    {
+        if (!SpinWait.SpinUntil(() => { market.Poll(Environment.TickCount64); return !market.Busy; }, 5000))
+            throw new Exception("Test price request timed out");
+    }
+    market.Request(80, stacks, Environment.TickCount64, false);
+    FinishPrices();
+    Check(market.Prices.Count == 201 && fixture.Batches.SequenceEqual([100,100,1]), "Batching and unique marketable IDs");
+    var later = Environment.TickCount64 + 6000;
+    market.Request(80, stacks, later, false);
+    Check(!market.Busy, "Fresh prices reused");
+    fixture.Fail = true;
+    market.Request(80, stacks, later, true);
+    FinishPrices();
+    Check(market.Error.Length > 0 && market.Prices[1].Nq == 75, "Failed refresh preserves quotes");
+    market.Request(81, [], later, false);
+    Check(market.World == 81 && market.Prices.Count == 0, "Home world change clears prices");
+}
 Console.WriteLine($"Passed {checks} checks.");
+
+internal sealed class PriceHandler : HttpMessageHandler
+{
+    internal readonly List<int> Batches = [];
+    internal bool Fail;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (Fail) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests));
+        var uri = request.RequestUri!;
+        if (!uri.AbsoluteUri.StartsWith("https://universalis.app/api/v2/aggregated/80/") || uri.Query.Length != 0)
+            throw new InvalidOperationException("Unexpected API route");
+        var ids = uri.Segments.Last().Split(',').Select(uint.Parse).ToArray();
+        Batches.Add(ids.Length);
+        var results = ids.Select(itemId => new { itemId, nq = new { minListing = new { world = new { price = 75 } } } });
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { results }))
+        });
+    }
+}

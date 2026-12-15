@@ -8,6 +8,22 @@ Open your bags and choose **Select +** or enter `/invplus`. Use `/invplus stop` 
 
 To test a live action, start with a single transfer of an inexpensive material. Enable **Live actions**, choose **Entrust**, check the list, tick the review checkbox and confirm. Verify the destination before trying another action. This switch resets when you close the panel or change inventory session. Sort buttons apply directly when Live actions is enabled.
 
+## Market value
+
+Open your inventory, then choose **Selected → Market value** or type `/invplus market`. The separate window is read-only and works with Live actions off. Closing your bags closes the estimate.
+
+![Market value for bags and a retainer using simulated prices](images/Market.png)
+
+- **My bags** includes all four regular bags. When a retainer is open, **Retainer** shows that retainer and **Both** combines the two sources. In the combined list, B marks your bags and R marks the retainer. Equipped items, the Armoury Chest, saddlebags, separate currency and crystal storage, and other retainers are outside this estimate.
+- Each row represents one stack. The first number is the unit price in gil. The number in parentheses is the unit price multiplied by the stack size. Hover over the price to see the last world upload time when available.
+- The list starts with the most valuable stacks. Change the dropdown to compare unit prices, sort from low to high, or order by name or quantity. These options leave the actual inventory untouched.
+- Search by name, category or item ID. **Priced** hides stacks with no quote. Filtering adds a subtotal and preserves the estimate for the entire source.
+- The estimate uses the lowest reported listing on your home world, with separate NQ and HQ quotes. Some listings can be stale or inflated. The estimate assumes every unit sells at that price before tax. Check the priced stack count for coverage. Unmarketable items and unknown prices are excluded. The base gil cap and NPC sale values are unchanged.
+
+Opening this window requests prices from [Universalis](https://universalis.app/). The plugin sends the home world ID and distinct marketable item IDs. It omits character names, character IDs, retainer names, stack quantities and item quality. As with other web requests the service can see your IP address. Prices stay in memory and refresh after five minutes while the window is open. **Refresh** requests new data after a short cooldown. If the service fails, cached prices remain visible with a warning in the market window.
+
+After loading prices, the main toolbar shows the cached estimate for **My bags**. Hovering a stack in selection mode also shows its cached market price. Use the market window to check current coverage before relying on an estimate.
+
 ## Select in the original game grid
 
 - **Ctrl + click** toggles a stack. **Shift + click** adds a range following the game's display order. **Select mode** allows a normal click or a drag rectangle. Turn it off to use normal inventory clicks.

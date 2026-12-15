@@ -21,6 +21,8 @@ internal readonly record struct Cell(Vector2 Min, Vector2 Max, int Icon)
 internal sealed record Grid(bool Retainer, int Offset, Cell[] Cells, ushort Id);
 internal sealed class Snapshot
 {
+    internal uint HomeWorld;
+    internal string WorldName = "";
     internal readonly Dictionary<Slot, Stack> All = new();
     internal Stack?[] Bags = [], Retainer = [];
     internal Stack?[] Order(bool retainer) => retainer ? Retainer : Bags;
@@ -112,7 +114,8 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
         if (!data.GetExcelSheet<Item>().TryGetRow(id, out var row)) return null;
         string category = row.ItemUICategory.ValueNullable?.Name.ExtractText() ?? "";
         return cache[id] = new Info(row.Name.ExtractText(), category, row.Icon, row.PriceLow,
-            row.EquipSlotCategory.RowId != 0, row.IsUnique, row.IsIndisposable, row.Rarity, row.LevelItem.RowId);
+            row.EquipSlotCategory.RowId != 0, row.IsUnique, row.IsIndisposable, row.Rarity, row.LevelItem.RowId,
+            !row.IsUntradable && row.ItemSearchCategory.RowId != 0);
     }
 
     private static InventoryContainer* Container(int id)
@@ -149,7 +152,8 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
 
     public Snapshot Scan(Scope scope)
     {
-        var s = new Snapshot();
+        var world = player.HomeWorld;
+        var s = new Snapshot { HomeWorld = world.RowId, WorldName = world.ValueNullable?.Name.ExtractText() ?? "" };
         var order = ItemOrderModule.Instance();
         if (order == null) return s;
         s.Bags = ScanBag(s, false, order->InventorySorter);
