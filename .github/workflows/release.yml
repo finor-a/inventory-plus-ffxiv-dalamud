@@ -100,3 +100,45 @@ jobs:
           gh release create $tag @assets SHA256SUMS.txt --repo $repo --target $env:GITHUB_SHA --latest --title "InventoryPlus $tag" --notes-file release-notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
           Get-Content -Raw release-notes.md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+  sync-index:
+    name: Update Raw repository index
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 5
+    concurrency: inventoryplus-raw-index
+    permissions:
+      contents: write
+    steps:
+      - name: Mirror the latest published repo.json on master
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $api = "https://api.github.com/repos/$repo"
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $path = "$api/contents/repo.json"
+          $current = Invoke-RestMethod -Uri "$path`?ref=master" -Headers $headers
+          $latest = Invoke-RestMethod -Uri "$api/releases/latest" -Headers $headers
+          $asset = $latest.assets | Where-Object name -eq 'repo.json'
+          if (!$asset) { throw 'Latest release has no repo.json' }
+          gh release download $latest.tag_name --repo $repo --pattern repo.json
+          if ($LASTEXITCODE -ne 0) { throw 'Index download failed' }
+          $hash = (Get-FileHash repo.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($asset.digest -and $asset.digest -ne "sha256:$hash") { throw 'Index digest mismatch' }
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path repo.json).Path)
+          $index = ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($bytes)) -NoEnumerate
+          $zip = "https://github.com/$repo/releases/download/$($latest.tag_name)/InventoryPlus.zip"
+          if ($index -isnot [array] -or $index.Count -ne 1 -or $index[0].InternalName -cne 'InventoryPlus' -or
+              $index[0].DownloadLinkUpdate -cne $zip -or $index[0].DownloadLinkInstall -cne $zip) {
+            throw 'Unexpected release index'
+          }
+          $content = [Convert]::ToBase64String($bytes)
+          if (($current.content -replace '\s','') -cne $content) {
+            $body = @{ message = "Update repo.json for $($latest.tag_name)"; branch = 'master'
+                       sha = $current.sha; content = $content } | ConvertTo-Json
+            Invoke-RestMethod -Method Put -Uri $path -Headers $headers -ContentType 'application/json' -Body $body | Out-Null
+          }
+          "https://raw.githubusercontent.com/$repo/master/repo.json" | Add-Content $env:GITHUB_STEP_SUMMARY
