@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>0.3.3.0</Version>
+    <Version>0.3.4.0</Version>
     <Deterministic>true</Deterministic>
     <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(DALAMUD_HOME)</DalamudLibPath>
     <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(AppData)\XIVLauncher\addon\Hooks\dev</DalamudLibPath>
@@ -16,6 +16,7 @@
       <Private>false</Private>
     </Reference>
     <None Update="InventoryPlus.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../docs/images/icon.png" Link="images/icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CheckDalamud" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(DalamudLibPath)\Dalamud.dll')" Text="Set DALAMUD_HOME to the API 15 directory containing Dalamud.dll." />

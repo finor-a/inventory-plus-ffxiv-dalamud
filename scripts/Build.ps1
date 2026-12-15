@@ -53,6 +53,13 @@ try {
     $index = "$base/releases/latest/download/repo.json"
     $download = "$base/releases/download/$tag/InventoryPlus.zip"
     $manifest.RepoUrl = $base
+    # Dev plugins read the local file. Installed plugins use the tagged URL.
+    $icon = [IO.File]::ReadAllBytes("$outDir/images/icon.png")
+    if ($icon.Length -lt 24 -or [BitConverter]::ToString($icon, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
+        [BitConverter]::ToString($icon, 16, 8) -ne '00-00-02-00-00-00-02-00') {
+        throw 'Expected a 512 x 512 PNG in docs/images/icon.png.'
+    }
+    $manifest.IconUrl = "https://raw.githubusercontent.com/$Repository/$tag/docs/images/icon.png"
     $manifest.ImageUrls = @('Panel', 'Market', 'Sort', 'Protection', 'Discard' | ForEach-Object {
         if (!(Test-Path -LiteralPath "docs/images/$_.png")) { throw "Missing preview image $_" }
         "https://raw.githubusercontent.com/$Repository/$tag/docs/images/$_.png"
