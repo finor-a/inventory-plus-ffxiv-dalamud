@@ -13,7 +13,9 @@ public sealed partial class Plugin
     private string marketFilter = "";
     private long nextQuoteCheck;
     private Snapshot? pricedBags;
-    private (int source, int sort, int revision, string filter, bool priced) lastView;
+    private (int source, int sort, int revision, string filter, bool priced, bool hideProhibited) lastView;
+    private Fingerprint? marketClick;
+    private string marketWarning = "";
     private MarketRow[] visibleRows = [];
     private long marketTotal, visibleTotal;
     private int stackCount, pricedCount, eligibleCount;
@@ -30,15 +32,53 @@ public sealed partial class Plugin
     {
         prices.Cancel();
         marketOpen = focusMarket = false;
+        marketClick = null;
+        marketWarning = "";
         pricedBags = null;
         visibleRows = [];
+    }
+
+    // Validate the exact slot on the next framework tick, after the session check.
+    private void ApplyMarketClick(Func<Slot, (bool loaded, Stack? item)> read, bool busy)
+    {
+        if (marketClick is not {} key) return;
+        marketClick = null;
+        if (!marketOpen || !Idle || drag != null || !key.Slot.Supported ||
+            (key.Slot.IsRetainer && scope.Retainer == 0)) return;
+        if (busy || Environment.TickCount64 < sortCooldown)
+        {
+            marketWarning = "Inventory is busy. Click again when ready.";
+            return;
+        }
+        var (loaded, live) = read(key.Slot);
+        nextScan = 0;
+        if (!loaded || live == null || live.Key != key)
+        {
+            marketWarning = "Stack changed. Check the refreshed list and click again.";
+            return;
+        }
+        marketWarning = "";
+        selection.Toggle(live);
+        retainer = live.Location.IsRetainer;
+        section = 0;
+        open = true;
+        note = "";
+    }
+
+    private string DisplayLocation(Stack stack)
+    {
+        var isRetainer = stack.Location.IsRetainer;
+        int index = Array.FindIndex(bags.Order(isRetainer), s => s?.Key == stack.Key);
+        if (index < 0) return stack.Location.Label;
+        int size = isRetainer ? retainerPageSize : 35;
+        return $"{(isRetainer ? "Retainer" : "My bags")}  /  Page {index / size + 1}, slot {index % size + 1}";
     }
 
     private void MarketButton()
     {
         ImGui.Separator();
         if (ImGui.Button("Market value")) OpenMarket();
-        Hint("Open a read-only estimate. Sends home world and item IDs to Universalis.");
+        Hint("View estimates and mark stacks. Sends home world and item IDs to Universalis.");
         if (prices.World == 0 || prices.World != bags.HomeWorld || bags.Bags.Length != 140)
         {
             ImGui.SameLine();
@@ -137,17 +177,24 @@ public sealed partial class Plugin
             nextQuoteCheck = now + 5000;
         }
 
-        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - 21 * Unit);
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - 13 * Unit);
         ImGui.InputTextWithHint("##marketSearch", "Name, category or ID", ref marketFilter, 96);
         KeepInputPointerStable();
         ImGui.SameLine();
         ImGui.SetNextItemWidth(12 * Unit);
         ImGui.Combo("##marketSort", ref marketSort, PriceSorts, PriceSorts.Length);
+        bool hide = cfg.HideMarketProhibited;
+        if (ImGui.Checkbox("Hide market prohibited", ref hide))
+        {
+            cfg.HideMarketProhibited = hide;
+            Save();
+        }
+        Hint("Hide stacks that cannot be listed. Tradable stacks without a price stay visible.");
         ImGui.SameLine();
-        ImGui.Checkbox("Priced", ref onlyPriced);
+        ImGui.Checkbox("Priced only", ref onlyPriced);
         Hint("Hide stacks with no known price. The inventory estimate stays unchanged.");
 
-        var key = (marketSource, marketSort, prices.Revision, marketFilter, onlyPriced);
+        var key = (marketSource, marketSort, prices.Revision, marketFilter, onlyPriced, hide);
         if (pricedBags != bags || lastView != key)
         {
             var rows = Source().Select(s => MarketRow.Evaluate(s, prices.Prices)).ToArray();
@@ -155,8 +202,7 @@ public sealed partial class Plugin
             eligibleCount = rows.Count(x => MarketRow.Eligible(x.Stack));
             pricedCount = rows.Count(x => x.Unit != null);
             marketTotal = rows.Sum(x => x.Total ?? 0);
-            visibleRows = MarketRow.Sort(rows.Where(x => (!onlyPriced || x.Unit != null) &&
-                x.Stack.Matches(marketFilter)), marketSort);
+            visibleRows = MarketRow.Sort(rows.Where(x => x.Matches(marketFilter, onlyPriced, hide)), marketSort);
             visibleTotal = visibleRows.Sum(x => x.Total ?? 0);
             lastView = key;
             pricedBags = bags;
@@ -171,7 +217,8 @@ public sealed partial class Plugin
         if (visibleRows.Length != stackCount)
             ImGui.TextColored(Mint, $"Showing {visibleRows.Length} stacks   /   {visibleTotal:N0} gil priced");
         if (prices.Error.Length > 0) ImGui.TextWrapped(prices.Error);
-        ImGui.TextDisabled("Lowest listing before tax  /  NQ and HQ valued separately");
+        if (marketWarning.Length > 0) ImGui.TextWrapped(marketWarning);
+        ImGui.TextDisabled(Idle ? "Lowest listing before tax  /  Click a row to mark or unmark" : "Finish the review to change marks.");
         Hint("Listing prices can be stale. The estimated value assumes every unit sells at that price.");
         if (visibleRows.Length == 0) { ImGui.TextDisabled("No matching stacks."); return; }
 
@@ -191,6 +238,24 @@ public sealed partial class Plugin
                 ImGui.TableSetColumnIndex(0);
                 if (!ImGui.IsRectVisible(new Vector2(Unit, Unit))) continue;
                 var s = row.Stack;
+                var start = ImGui.GetCursorScreenPos();
+                bool marked = selection.IsMarked(s);
+                ImGui.PushID(s.Location.Container * 35 + s.Location.Index);
+                // A replacement in the same slot must not inherit a held mouse press.
+                ImGui.PushID(s.Key.GetHashCode());
+                ImGui.PushStyleColor(ImGuiCol.Header, 0x994a4022);
+                // Selectable expands by half the item spacing. Match the table's row padding.
+                var style = ImGui.GetStyle();
+                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(style.ItemSpacing.X, style.CellPadding.Y * 2));
+                var rowFlags = ImGuiSelectableFlags.SpanAllColumns |
+                    (Idle ? ImGuiSelectableFlags.None : ImGuiSelectableFlags.Disabled);
+                if (ImGui.Selectable("##marketMark", marked, rowFlags, new Vector2(0, Unit)) && Idle)
+                    marketClick = s.Key;
+                ImGui.PopStyleVar();
+                ImGui.PopStyleColor();
+                ImGui.PopID();
+                ImGui.PopID();
+                ImGui.SetCursorScreenPos(start);
                 if (marketSource == 2)
                 {
                     ImGui.TextColored(s.Location.IsRetainer ? Gold : Mint, s.Location.IsRetainer ? "R" : "B");
@@ -199,7 +264,7 @@ public sealed partial class Plugin
                 }
                 ImGui.TextUnformatted(s.Name);
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip($"{s.Name}\n{s.Item.Category}  /  ID {s.Key.Id}  /  {s.Location.Label}\nNPC base: {s.Value:N0} gil");
+                    ImGui.SetTooltip($"{s.Name}\n{DisplayLocation(s)}\n{s.Item.Category}  /  ID {s.Key.Id}\nNPC base: {s.Value:N0} gil");
                 ImGui.TableSetColumnIndex(1);
                 ImGui.TextUnformatted($"{s.Key.Count:N0}");
                 ImGui.TableSetColumnIndex(2);

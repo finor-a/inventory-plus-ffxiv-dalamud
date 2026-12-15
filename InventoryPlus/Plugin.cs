@@ -20,6 +20,7 @@ internal sealed class Settings : IPluginConfiguration
     public int BagSortKey { get; set; }
     public bool BagDescending { get; set; } = true;
     public bool SplitAtGaps { get; set; }
+    public bool HideMarketProhibited { get; set; }
 }
 
 public sealed partial class Plugin : IDalamudPlugin
@@ -130,6 +131,7 @@ public sealed partial class Plugin : IDalamudPlugin
         sort = null;
         drag = null;
         consent = false;
+        marketClick = null;
         selection.Clear();
         nextScan = 0;
     }
@@ -175,6 +177,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 scope = current;
                 if (scope.Retainer != 0) retainerName = game.RetainerName;
             }
+            if (marketClick != null) ApplyMarketClick(game.Read, game.Busy());
             if ((active != null || sort != null || arranging != null) && now - lastDraw > 1000)
             {
                 Stop("Window inactive. Check the last request.");

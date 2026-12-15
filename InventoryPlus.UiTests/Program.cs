@@ -45,6 +45,8 @@ public partial class Plugin
         Console.WriteLine(ImGui.GetVersion());
         ImGui.CreateContext();
         var io = ImGui.GetIO();
+        // Keep window size and position independent of earlier runs at other font sizes.
+        unsafe { io.IniFilename = null; }
         io.DisplaySize = new Vector2(1920,1080);
         if (Environment.GetEnvironmentVariable("INVENTORYPLUS_TEST_FONT") == "Segoe")
         {
@@ -137,8 +139,76 @@ public partial class Plugin
                 visibleRows.Length != (i < 2 ? 140 : i == 2 ? 1 : i == 3 ? 141 : 0) || prices.Busy)
                 throw new Exception("Market window source, filter or totals");
         }
+        MarketClickTest();
         CloseMarket();
         Console.WriteLine("OK Market window, bags, retainer, combined and filtered views");
+    }
+    private void MarketClickTest()
+    {
+        marketSource = 0;
+        marketFilter = "";
+        selection.Clear();
+        open = armed = false;
+        var io = ImGui.GetIO();
+        var pos = new Vector2(30, 30);
+        float u = ImGui.GetFontSize();
+        void Frame(float x, bool down)
+        {
+            var point = pos + new Vector2(x, 24) * u;
+            io.AddMousePosEvent(point.X, point.Y);
+            io.AddMouseButtonEvent(0, down);
+            ImGui.NewFrame();
+            ImGui.SetNextWindowPos(pos);
+            ImGui.SetNextWindowSize(new Vector2(47, 27) * u);
+            DrawMarket();
+            ImGui.Render();
+        }
+        void Click(float x)
+        {
+            Frame(x, false);
+            Frame(x, true);
+            Frame(x, false);
+        }
+        (bool, Stack?) ReadSlot(Slot slot) => (true, bags.Order(slot.IsRetainer)[slot.Container % 10000 * 35 + slot.Index]);
+        Frame(3, false);
+        Frame(3, false);
+        Click(3);
+        if (marketClick is not {} clicked) throw new Exception("Market name click");
+        ApplyMarketClick(ReadSlot, false);
+        if (!open || section != 0 || retainer || armed || selection.Marked.Count != 1 ||
+            selection.Marked[clicked.Slot].Key != clicked)
+            throw new Exception("Market click failed to mark one specific stack");
+        Click(40);
+        ApplyMarketClick(ReadSlot, false);
+        if (selection.Marked.Count != 0) throw new Exception("Market price click did not unmark");
+        Click(3);
+        ApplyMarketClick(slot => (true, ReadSlot(slot).Item2! with { Key = clicked with { Count = 5 } }), false);
+        if (selection.Marked.Count != 0 || marketWarning.Length == 0) throw new Exception("Stale market click");
+        marketClick = bags.Retainer[0]!.Key;
+        ApplyMarketClick(ReadSlot, false);
+        if (!retainer || !selection.IsMarked(bags.Retainer[0]!)) throw new Exception("Retainer market mark");
+        marketClick = clicked;
+        ApplyMarketClick(ReadSlot, true);
+        if (selection.Marked.Count != 1 || marketClick != null) throw new Exception("Busy market click");
+        marketClick = clicked;
+        review = new Batch(scope,Operation.RetainerSale,selection.Marked.Values);
+        ApplyMarketClick(ReadSlot, false);
+        review = null;
+        if (selection.Marked.Count != 1 || marketClick != null) throw new Exception("Review market click");
+        cfg.HideMarketProhibited = true;
+        if (JsonConvert.DeserializeObject<Settings>(JsonConvert.SerializeObject(cfg))?.HideMarketProhibited != true)
+            throw new Exception("Filter persistence");
+        var first = bags.Bags[0]!;
+        bags.Bags[0] = first with { Item = first.Item with { Marketable = false } };
+        bags.Bags[1] = first with { Key = bags.Bags[1]!.Key with { Id = 999 } };
+        marketSource = 0;
+        Frame(3, false);
+        if (visibleRows.Length != 139 || marketTotal != 4140 || visibleRows[^1].Status != "No data")
+            throw new Exception("Market prohibited filter removed items with unknown prices");
+        cfg.HideMarketProhibited = false;
+        Frame(3, false);
+        if (visibleRows.Length != 140 || marketTotal != 4140) throw new Exception("Market filter cache");
+        Console.WriteLine("OK Market clicks, duplicate stacks, retainer, stale and busy slots, review and filters");
     }
     private void NavigationTest()
     {

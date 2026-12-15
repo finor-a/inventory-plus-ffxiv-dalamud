@@ -296,6 +296,14 @@ var big = normal with { Unit = 999_999_999 };
 Check(big.Total == 2_999_999_997L, "64-bit stack totals");
 var single = premium with { Stack = high with { Key = high.Key with { Count = 1 } } };
 var unpricedRow = MarketRow.Evaluate(a, book);
+var noListing = MarketRow.Evaluate(marketItem with { Key = marketItem.Key with { Id = 2 } }, book);
+var noData = MarketRow.Evaluate(marketItem with { Key = marketItem.Key with { Id = 5 } }, book);
+Check(!unpricedRow.Matches("", false, true) && unpricedRow.Matches("", false, false) &&
+      noListing.Matches("", false, true) && noData.Matches("", false, true),
+    "Hide market prohibited keeps eligible items with no listing or missing data");
+Check(!noData.Matches("", true, false) && !noListing.Matches("", true, true) &&
+      normal.Matches("Copper", true, true) && !normal.Matches("other", false, true),
+    "Market eligibility, price and search filters combine independently");
 MarketRow[] toSort = [single, unpricedRow, normal];
 Check(MarketRow.Sort(toSort, 0).SequenceEqual([normal,single,unpricedRow]) &&
       MarketRow.Sort(toSort, 1).SequenceEqual([single,normal,unpricedRow]), "Unit and stack sort differ");

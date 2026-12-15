@@ -12,11 +12,14 @@ internal sealed record MarketRow(Stack Stack, int? Unit, string Status, long Upl
 
     internal static MarketRow Evaluate(Stack s, IReadOnlyDictionary<uint, Quote> book)
     {
-        if (!Eligible(s)) return new(s, null, "Not marketable", 0);
+        if (!Eligible(s)) return new(s, null, "Market prohibited", 0);
         if (!book.TryGetValue(s.Key.Id, out var quote)) return new(s, null, "No data", 0);
         var price = s.Key.Hq ? quote.Hq : quote.Nq;
         return new(s, price, price.HasValue ? "" : "No listing", quote.Uploaded);
     }
+
+    internal bool Matches(string search, bool pricedOnly, bool hideProhibited) =>
+        (!pricedOnly || Unit.HasValue) && (!hideProhibited || Eligible(Stack)) && Stack.Matches(search);
 
     internal static MarketRow[] Sort(IEnumerable<MarketRow> rows, int mode) => (mode switch
     {
