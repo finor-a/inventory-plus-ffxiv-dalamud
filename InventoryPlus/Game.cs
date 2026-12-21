@@ -21,6 +21,8 @@ internal readonly record struct Cell(Vector2 Min, Vector2 Max, int Icon)
 internal sealed record Grid(bool Retainer, int Offset, Cell[] Cells, ushort Id);
 internal sealed class Snapshot
 {
+    internal GearTab? Tab;
+    internal bool VerifiedOrder;
     internal uint HomeWorld;
     internal string WorldName = "";
     internal readonly Dictionary<Slot, Stack> All = new();
@@ -53,6 +55,11 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
         return a == null ? Visible("InventoryRetainer") : a;
     }
 
+    private static GearTab? CurrentTab(AtkUnitBase* board) =>
+        board == null ? null : GearTab.At(((AddonArmouryBoard*)board)->TabIndex);
+
+    public GearTab? CurrentTab() => CurrentTab(Visible("ArmouryBoard"));
+
     public bool TryScope(out Scope scope, out Vector2 position)
     {
         scope = default;
@@ -64,6 +71,9 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
             return false;
         var bag = PlayerWindow();
         var ret = RetainerWindow();
+        var shop = Visible("Shop");
+        var board = ret == null && shop == null ? Visible("ArmouryBoard") : null;
+        if (board != null) bag = board;
         if (bag == null && ret == null) return false;
         var anchor = bag != null ? bag : ret;
         BagMin = new Vector2(anchor->X, anchor->Y);
@@ -75,7 +85,6 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
             BagMax = Vector2.Max(BagMax, other + new Vector2(ret->GetScaledWidth(true), ret->GetScaledHeight(true)));
         }
         position = new Vector2(anchor->X + anchor->GetScaledWidth(true) + 6, anchor->Y);
-        var shop = Visible("Shop");
         ulong owner = 0;
         if (ret != null)
         {
@@ -95,7 +104,7 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
         }
         else if (conditions[ConditionFlag.OccupiedSummoningBell]) return false;
         scope = new Scope(player.ContentId, owner, client.TerritoryType, shop == null ? (ushort)0 : shop->Id,
-            ret == null ? (ushort)0 : ret->Id);
+            ret == null ? (ushort)0 : ret->Id, board == null ? (ushort)0 : board->Id);
         return true;
     }
 
@@ -123,7 +132,7 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
         var m = InventoryManager.Instance();
         if (m == null) return null;
         var c = m->GetInventoryContainer((InventoryType)id);
-        return c != null && c->IsLoaded && c->Type == (InventoryType)id && c->Items != null && c->Size is > 0 and <= 35 ? c : null;
+        return c != null && c->IsLoaded && c->Type == (InventoryType)id && c->Items != null && c->Size > 0 && c->Size <= (GearTab.Find(id)?.Capacity ?? 35) ? c : null;
     }
     public (bool loaded, Stack? item) Read(Slot slot)
     {
@@ -150,11 +159,52 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
         return (true, new Stack(key, meta, inSet));
     }
 
-    public Snapshot Scan(Scope scope)
+    public Snapshot Scan(Scope scope, IEnumerable<Slot>? marked = null)
     {
         var world = player.HomeWorld;
         var s = new Snapshot { HomeWorld = world.RowId, WorldName = world.ValueNullable?.Name.ExtractText() ?? "" };
         var order = ItemOrderModule.Instance();
+        if (scope.Armoury)
+        {
+            s.Tab = CurrentTab();
+            // The grid and Add matches only see the active tab. Retain other
+            // marks only if their original physical slots still match.
+            if (marked != null)
+                foreach (var slot in marked)
+                    if (slot.IsArmoury && slot.Container != s.Tab?.Container && Read(slot).item is {} item)
+                        s.All[slot] = item;
+            if (s.Tab is {} tab)
+            {
+                var physical = Container(tab.Container);
+                if (physical == null || physical->Size != tab.Capacity) return s;
+                var items = new Stack?[tab.Capacity];
+                for (int i = 0; i < items.Length; i++)
+                {
+                    var slot = new Slot(tab.Container, i);
+                    var (loaded, gear) = ReadItem(slot, physical->Items + i);
+                    if (!loaded) return s;
+                    if (gear != null) s.All[slot] = items[i] = gear;
+                }
+                // A list remains usable when we cannot verify the display order.
+                s.Bags = items;
+                if (order == null) return s;
+                var sorter = order->ArmourySorter[Array.IndexOf(GearTab.Tabs, tab)].Value;
+                if (sorter == null || (int)sorter->InventoryType != tab.Container ||
+                    sorter->Items.Count != items.Length || sorter->ItemsPerPage != items.Length ||
+                    sorter->PercentComplete is > 0 and < 100) return s;
+                Span<int> positions = stackalloc int[items.Length];
+                for (int i = 0; i < positions.Length; i++)
+                {
+                    var entry = sorter->Items[i].Value;
+                    if (entry == null || entry->Page != 0) return s;
+                    positions[i] = entry->Slot;
+                }
+                if (GridMatch.GearOrder(items, positions) is not {} sorted) return s;
+                s.Bags = sorted;
+                s.VerifiedOrder = true;
+            }
+            return s;
+        }
         if (order == null) return s;
         s.Bags = ScanBag(s, false, order->InventorySorter);
         if (scope.Retainer != 0 && order->ActiveRetainerId == scope.Retainer)
@@ -197,9 +247,28 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
         return order;
     }
 
-    public List<Grid> Grids(Snapshot snapshot)
+    public List<Grid> Grids(Snapshot snapshot, Scope scope)
     {
         var grids = new List<Grid>();
+        if (scope.Armoury)
+        {
+            var addon = Visible("ArmouryBoard");
+            if (addon == null || addon->Id != scope.ArmouryWindow || !snapshot.VerifiedOrder ||
+                snapshot.Tab == null || CurrentTab(addon) != snapshot.Tab) return grids;
+            var board = (AddonArmouryBoard*)addon;
+            int count = snapshot.Bags.Length;
+            if (count > board->Slots.Length) return grids;
+            var slots = new Cell[count];
+            for (int i = 0; i < count; i++)
+            {
+                var drag = board->Slots[i].Value;
+                if (drag == null || ReadCell(drag) is not {} cell) return grids;
+                slots[i] = cell;
+            }
+            if (GridMatch.FindPage(slots.Select(x => x.Icon).ToArray(), snapshot.Bags) == 0)
+                grids.Add(new Grid(false, 0, slots, addon->Id));
+            return grids;
+        }
         var units = RaptureAtkUnitManager.Instance();
         if (units == null) return grids;
         ref var list = ref units->AllLoadedUnitsList;
@@ -232,17 +301,23 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
             var node = nodes[i];
             if (node == null || (int)node->Type < 1000 || !node->IsVisible()) continue;
             var drag = node->GetAsAtkComponentDragDrop();
-            if (drag == null) continue;
-            Bounds rect = default;
-            node->GetBounds(&rect);
-            var min = new Vector2(rect.Pos1.X, rect.Pos1.Y);
-            var max = new Vector2(rect.Pos2.X, rect.Pos2.Y);
-            if (max.X - min.X is < 12 or > 180 || max.Y - min.Y is < 12 or > 180) continue;
-            int icon = drag->AtkComponentIcon == null ? 0 : drag->GetIconId();
-            cells.Add(new Cell(min, max, icon));
+            if (drag != null && ReadCell(drag) is {} cell) cells.Add(cell);
         }
         if (cells.Count is not (25 or 35)) return [];
         return cells.OrderBy(x => x.Min.Y).ThenBy(x => x.Min.X).ToArray();
+    }
+
+    private static Cell? ReadCell(AtkComponentDragDrop* drag)
+    {
+        var node = drag->OwnerNode;
+        if (node == null || !node->IsVisible()) return null;
+        Bounds rect = default;
+        node->GetBounds(&rect);
+        var min = new Vector2(rect.Pos1.X, rect.Pos1.Y);
+        var max = new Vector2(rect.Pos2.X, rect.Pos2.Y);
+        if (max.X - min.X is < 12 or > 180 || max.Y - min.Y is < 12 or > 180) return null;
+        int icon = drag->AtkComponentIcon == null ? 0 : drag->GetIconId();
+        return new Cell(min, max, icon);
     }
 
     public string? SwapStacks(Stack left, Stack right)
@@ -250,7 +325,7 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
         var a = left.Location;
         var b = right.Location;
         var inventory = InventoryManager.Instance();
-        if (inventory == null || !a.Supported || !b.Supported || a == b || a.IsRetainer != b.IsRetainer ||
+        if (inventory == null || !a.Supported || !b.Supported || a.IsArmoury || b.IsArmoury || a == b || a.IsRetainer != b.IsRetainer ||
             left.Key.Id == right.Key.Id || Busy() || Read(a).item?.Key != left.Key || Read(b).item?.Key != right.Key)
             return "The two stacks could not be verified.";
         // The next step is gated by a fresh read of both visible positions, not the return code.
@@ -273,6 +348,8 @@ internal sealed unsafe class Game(IClientState client, IPlayerState player, ICon
 
     public string? Send(Stack item, Operation action)
     {
+        if (!item.Location.Supported || item.Location.IsArmoury && action != Operation.Discard)
+            return "Invalid source.";
         var type = (InventoryType)item.Location.Container;
         int slot = item.Location.Index;
         if (action == Operation.Discard)

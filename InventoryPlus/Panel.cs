@@ -107,7 +107,7 @@ public sealed partial class Plugin
         if (scope.Retainer == 0) retainer = false;
         Tab($"Selected ({selection.Marked.Count})###Selected", 0, 9.5f);
         ImGui.SameLine();
-        Tab("Sort bags", 1, 7.2f);
+        Tab(scope.Armoury ? "Sort gear" : "Sort bags", 1, 7.2f);
         ImGui.SameLine();
         Tab("Protection", 2, 7.5f);
         LiveSwitch();
@@ -122,17 +122,28 @@ public sealed partial class Plugin
             ImGui.SameLine();
             ImGui.TextDisabled(section == 0 ? "Filter source" : "Sort target");
         }
-        if (section == 1) SortControls();
+        if (section == 1 && scope.Armoury) ArmourySort();
+        else if (section == 1) SortControls();
         else
         {
             SelectionPanel();
-            MarketButton();
+            if (!scope.Armoury) MarketButton();
         }
     }
 
     private void SelectionPanel()
     {
         var order = bags.Order(retainer);
+        if (scope.Armoury)
+        {
+            ImGui.TextColored(Mint, "ARMOURY CHEST");
+            ImGui.SameLine();
+            ImGui.TextUnformatted(bags.Tab?.Name ?? "Choose an equipment tab");
+            ImGui.SameLine();
+            ImGui.Checkbox("Browse tab", ref browseGear);
+            int other = selection.Marked.Values.Count(x => x.Location.Container != bags.Tab?.Container);
+            if (other > 0) { ImGui.SameLine(); ImGui.TextColored(Gold, $"{other} marked in other tabs"); }
+        }
         ImGui.Checkbox("Select mode", ref markMode);
         Hint("Click to mark, drag a box, or turn this off for ordinary game clicks.");
         bool narrow = ImGui.GetWindowWidth() < 40 * Unit;
@@ -147,22 +158,36 @@ public sealed partial class Plugin
         ImGui.BeginDisabled(count == 0);
         if (ImGui.Button($"Add matches ({count})", new Vector2(-1, 0))) SelectMatching(order);
         ImGui.EndDisabled();
-        Hint("Adds all matches from every page of the chosen source. Other marks stay selected.");
+        Hint(scope.Armoury ? "Adds matches from the active gear tab only. Other marks stay selected." : "Adds all matches from every page of the chosen source. Other marks stay selected.");
 
         Columns("selection", () =>
         {
+            if (scope.Armoury && browseGear)
+            {
+                ImGui.TextColored(Mint, "CLICK TO MARK OR UNMARK");
+                ImGui.Separator();
+                foreach (var piece in order)
+                {
+                    if (piece == null || !piece.Matches(filter)) continue;
+                    var reason = Rules.Block(piece, Operation.Discard, scope);
+                    if (ImGui.Selectable($"iLv {piece.Item.Level}   {piece.Name}##{piece.Location.Label}", selection.IsMarked(piece)))
+                        selection.Click(piece, order, ImGui.GetIO().KeyShift, filter);
+                    Hint($"{piece.Location.Label}   |   {reason ?? "Eligible for review"}");
+                }
+                return;
+            }
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(Mint, "SELECTED STACKS");
             ImGui.SameLine();
             ImGui.SetNextItemWidth(-1);
             ImGui.Combo("##listOrder", ref viewSort, ViewNames, ViewNames.Length);
-            Hint("Display order only. Use Sort bags to rearrange the game inventory.");
+            Hint("Display order only. Use the Sort tab to rearrange items in game.");
             ImGui.Separator();
             var items = selection.Marked.Values;
             if (items.Count == 0)
             {
                 ImGui.Spacing();
-                ImGui.TextWrapped("Mark stacks in the game inventory.");
+                ImGui.TextWrapped(scope.Armoury ? "Mark gear in the chest or use Browse tab." : "Mark stacks in the game inventory.");
                 ImGui.TextDisabled("Ctrl + click     Toggle a stack");
                 ImGui.TextDisabled("Shift + click    Select a range");
                 ImGui.TextDisabled("Ctrl + A          Add all matches");
@@ -200,14 +225,22 @@ public sealed partial class Plugin
             }
             else
             {
-                if (ActionButton("Discard stacks", true)) Plan(Operation.Discard);
-                ImGui.TextDisabled("Open a gil shop to sell.");
+                if (ActionButton(scope.Armoury ? "Discard gear" : "Discard stacks", true)) Plan(Operation.Discard);
+                if (scope.Armoury)
+                {
+                    int eligible = items.Count(x => Rules.Block(x, Operation.Discard, scope) == null);
+                    ImGui.TextDisabled($"{eligible} eligible / {items.Count - eligible} protected");
+                }
+                else ImGui.TextDisabled("Open a gil shop to sell.");
             }
             if (ImGui.Button("Clear marks", new Vector2(-1, 0))) { selection.Clear(); note = ""; }
             ImGui.EndDisabled();
         });
         if (filter.Length > 0 && selection.Marked.Values.Any(x => !x.Matches(filter)))
             ImGui.TextColored(Gold, "Includes selected stacks outside the current filter.");
+        else if (scope.Armoury)
+            ImGui.TextWrapped(Rules.ProtectEquipment ? "Equipment is protected. Review Protection before discarding gear." :
+                mapped == 0 ? "Grid not verified. Use Browse tab to mark gear." : "Add matches affects this tab. Discard reviews all marked tabs.");
         else if ((retainer ? retainerMapped : mapped) == 0 && lastDraw > sortCooldown)
             ImGui.TextWrapped("Unverified grid. Turn off Select mode and right-click an item to mark it.");
         else ImGui.TextDisabled("B  My bags      R  Retainer      Lock protects all copies of the item.");
@@ -236,7 +269,8 @@ public sealed partial class Plugin
                     Hint(locked ? "Locked. Click to unlock this item type." : "Protect all copies of this item.");
                     ImGui.SameLine();
                 }
-                ImGui.TextColored(item.Location.IsRetainer ? Gold : Mint, editable ? (item.Location.IsRetainer ? "R" : "B") : item.Location.Label);
+                ImGui.TextColored(item.Location.IsRetainer ? Gold : Mint, item.Location.IsArmoury ? $"{item.Location.Label}  iLv {item.Item.Level}" :
+                    editable ? (item.Location.IsRetainer ? "R" : "B") : item.Location.Label);
                 ImGui.SameLine();
                 if (item.Item.Unique)
                 {
@@ -262,7 +296,7 @@ public sealed partial class Plugin
         Columns("review", () =>
         {
             ImGui.TextUnformatted($"{plan.Items.Length} stacks  /  {plan.Items.Sum(s => (long)s.Key.Count):N0} items");
-            ImGui.TextDisabled("B = my bag     R = retainer");
+            ImGui.TextDisabled(plan.Scope.Armoury ? "Armoury Chest / all marked tabs" : "B = my bag     R = retainer");
             ImGui.Separator();
             Rows(plan.Items, false);
         }, () =>

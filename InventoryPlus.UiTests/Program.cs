@@ -109,10 +109,38 @@ public partial class Plugin
         p.InputCursorTest();
         p.OverlayTest();
         p.MarketWindowTest();
+        p.ArmouryTest();
         p.prices.Dispose();
         ImGui.DestroyContext();
     }
     static partial void Capture(string mode,Vector2 size);
+    private void ArmouryTest()
+    {
+        Reset();
+        scope = new Scope(5, 0, 8, 0, 0, 33);
+        bags.Tab = GearTab.At(10);
+        bags.Bags = new Stack?[50];
+        var ring = new Stack(new Fingerprint(new Slot(3300, 49), 10, 1, 0),
+            new Info("Test ring", "Ring", 123, 80, true, false, false, 1, 725));
+        bags.Bags[5] = ring;
+        SelectMatching(bags.Bags);
+        if (!selection.IsMarked(ring) || armed || cfg.GearPrimary != 2 || !cfg.GearDescending)
+            throw new Exception("Armoury selection or defaults");
+        for (int i = 0; i < 12; i++)
+        {
+            ImGui.NewFrame();
+            ImGui.SetNextWindowSize(new Vector2(46*Unit, 17*Line));
+            ImGui.Begin("Armoury test");
+            section = i / 8;
+            browseGear = i < 4;
+            Panel();
+            ImGui.End();
+            ImGui.Render();
+            if (i % 4 == 3 && ImGui.GetDrawData().TotalVtxCount < 100) throw new Exception("Armoury panel");
+        }
+        Console.WriteLine("OK Armoury browse, selection and sort panels");
+    }
+
     private void MarketWindowTest()
     {
         bags.HomeWorld = 80;

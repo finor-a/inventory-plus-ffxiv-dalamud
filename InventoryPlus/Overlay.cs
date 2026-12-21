@@ -22,7 +22,7 @@ public sealed partial class Plugin
             var io = ImGui.GetIO();
             needGrid = Idle && lastDraw >= sortCooldown && (open || io.KeyCtrl || io.KeyShift || drag != null);
             if (needGrid && !game.Busy())
-                PaintGrids(game.Grids(bags), io.KeyCtrl, io.KeyShift);
+                PaintGrids(game.Grids(bags, scope), io.KeyCtrl, io.KeyShift);
             else drag = null;
 
             if (marketOpen) DrawMarket();
@@ -57,7 +57,7 @@ public sealed partial class Plugin
                 if (ImGui.Begin("##InventoryPlusBadge", OverlayFlags | ImGuiWindowFlags.AlwaysAutoResize))
                 {
                     if (ImGui.Button("Select +")) { open = true; section = 0; markMode = true; nextScan = 0; }
-                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("Mark stacks in your bags. You can also use Ctrl + click.");
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("Mark items in your bags or Armoury Chest. You can also use Ctrl + click.");
                 }
                 ImGui.End();
                 return;
@@ -148,7 +148,7 @@ public sealed partial class Plugin
                 {
                     var item = hover;
                     ImGui.SetTooltip($"{item.Name}  x{item.Key.Count}\n{item.Item.Category}  |  {item.Value:N0} base gil" +
-                        MarketHint(item) +
+                        (scope.Armoury ? $"\niLv {item.Item.Level}  |  {Rules.Block(item, Operation.Discard, scope) ?? "Eligible for review"}" : MarketHint(item)) +
                         (Rules.Locked.Contains(item.Key.Id) ? "\nLocked" : ""));
                 }
                 if (ctrl && !ImGui.GetIO().WantTextInput && ImGui.IsKeyPressed(ImGuiKey.A, false))

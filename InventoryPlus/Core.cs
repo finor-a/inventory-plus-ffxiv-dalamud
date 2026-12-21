@@ -2,12 +2,39 @@ namespace InventoryPlus;
 
 internal enum Operation { RetainerSale, VendorSale, Discard, Entrust, Retrieve }
 
-internal readonly record struct Scope(ulong Character, ulong Retainer, uint Territory, ushort Shop, ushort RetainerWindow);
+internal readonly record struct Scope(ulong Character, ulong Retainer, uint Territory, ushort Shop, ushort RetainerWindow,
+    ushort ArmouryWindow = 0)
+{
+    internal bool Armoury => ArmouryWindow != 0;
+}
+
+// Same order as AddonArmouryBoard.TabIndex and ItemOrderModule.ArmourySorter.
+// The last tab (soul crystals), legacy waist and worn equipment are deliberately absent.
+internal sealed record GearTab(int Container, string Name, string Token, int Capacity = 35)
+{
+    internal static readonly GearTab[] Tabs =
+    [
+        new(3500, "Main hand", "mh", 50), new(3201, "Head", "head"), new(3202, "Body", "body"),
+        new(3203, "Hands", "hands"), new(3205, "Legs", "legs"), new(3206, "Feet", "feet"),
+        new(3200, "Off hand", "oh"), new(3207, "Ears", "ears"), new(3208, "Neck", "neck"),
+        new(3209, "Wrists", "wrists"), new(3300, "Rings", "rings", 50)
+    ];
+    internal static GearTab? At(int index) => (uint)index < Tabs.Length ? Tabs[index] : null;
+    internal static GearTab? Find(int container)
+    {
+        if (container is >= 3200 and <= 3500)
+            foreach (var tab in Tabs) if (tab.Container == container) return tab;
+        return null;
+    }
+}
+
 internal readonly record struct Slot(int Container, int Index)
 {
     internal bool IsRetainer => Container is >= 10000 and <= 10006;
-    internal bool Supported => (Container is >= 0 and < 4 || IsRetainer) && Index is >= 0 and < 35;
-    internal string Label => $"{(IsRetainer ? "R" : "B")}{Container % 10000 + 1}.{Index + 1:00}";
+    internal bool IsArmoury => GearTab.Find(Container) != null;
+    internal bool Supported => Index >= 0 && (Container is >= 0 and < 4 || IsRetainer
+        ? Index < 35 : Index < (GearTab.Find(Container)?.Capacity ?? 0));
+    internal string Label => GearTab.Find(Container) is {} tab ? $"{tab.Name}.{Index+1:00}" : $"{(IsRetainer ? "R" : "B")}{Container % 10000 + 1}.{Index + 1:00}";
 }
 
 // A slot is only a location. Never reuse a selection when its contents have changed.
@@ -44,6 +71,10 @@ internal sealed class Rules
     {
         if (scope.Character == 0 || !s.Location.Supported || s.Key.Id == 0 || s.Key.Count < 1)
             return "Invalid slot";
+        if (scope.Armoury != s.Location.IsArmoury) return "Inventory changed";
+        if (scope.Armoury && (action != Operation.Discard || !s.Item.Gear || s.Key.Count != 1 ||
+            scope.Retainer != 0 || scope.RetainerWindow != 0 || scope.Shop != 0))
+            return "Invalid Armoury Chest action";
         if (Locked.Contains(s.Key.Id)) return "Locked";
         bool ret = s.Location.IsRetainer;
         if (action is Operation.RetainerSale or Operation.Entrust or Operation.Retrieve)
@@ -99,7 +130,8 @@ internal sealed class Selection
     }
     internal void Click(Stack item, IReadOnlyList<Stack?> order, bool range, string filter)
     {
-        if (range && anchor is {} a && a.Slot.IsRetainer == item.Location.IsRetainer)
+        if (range && anchor is {} a && a.Slot.IsRetainer == item.Location.IsRetainer &&
+            ((!a.Slot.IsArmoury && !item.Location.IsArmoury) || a.Slot.Container == item.Location.Container))
         {
             int from = -1, to = -1;
             for (int i = 0; i < order.Count; i++)
@@ -120,11 +152,28 @@ internal sealed class Selection
 
 internal static class GridMatch
 {
+    // A native sort changes the display order without changing physical slots.
+    // Require a complete permutation before putting interactive cells over gear.
+    internal static Stack?[]? GearOrder(Stack?[] physical, ReadOnlySpan<int> positions)
+    {
+        if (physical.Length is not (35 or 50) || physical.Length != positions.Length) return null;
+        var sorted = new Stack?[physical.Length];
+        ulong seen = 0;
+        for (int i = 0; i < positions.Length; i++)
+        {
+            int slot = positions[i];
+            if ((uint)slot >= physical.Length || (seen & (1UL << slot)) != 0) return null;
+            seen |= 1UL << slot;
+            sorted[i] = physical[slot];
+        }
+        return sorted;
+    }
+
     // Match a visible grid against the current display order, never a fixed page number.
     // Two pages with identical icons cannot be distinguished safely.
     internal static int FindPage(ReadOnlySpan<int> icons, IReadOnlyList<Stack?> order)
     {
-        if (icons.Length is not (25 or 35) || order.Count % icons.Length != 0) return -1;
+        if (icons.Length is not (25 or 35 or 50) || order.Count % icons.Length != 0) return -1;
         int result = -1;
         for (int offset = 0; offset < order.Count; offset += icons.Length)
         {
@@ -209,8 +258,13 @@ internal static class SortPlan
     internal static readonly string[] Names = ["Category", "Stack size", "Item level", "HQ", "Equipment level", "Materia", "Spiritbond", "Item ID"];
     private static readonly string[] Tokens = ["category", "stack", "ilv", "hq", "lv", "materia", "spiritbond", "id"];
     public static string[] Commands(bool retainer, int primary, bool descending, int secondary)
+        => Commands(retainer ? "retainer" : "inventory", primary, descending, secondary);
+
+    internal static string[] GearCommands(GearTab? tab, int primary, bool descending, int secondary)
+        => Commands(tab?.Token ?? "armoury", primary, descending, secondary);
+
+    private static string[] Commands(string bag, int primary, bool descending, int secondary)
     {
-        string bag = retainer ? "retainer" : "inventory";
         var lines = new List<string> { $"/itemsort clear {bag}", $"/itemsort condition {bag} {Tokens[primary]} {(descending ? "des" : "asc")}" };
         if (secondary >= 0 && secondary != primary)
             lines.Add($"/itemsort condition {bag} {Tokens[secondary]} asc");

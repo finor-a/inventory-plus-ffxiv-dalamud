@@ -19,6 +19,9 @@ internal sealed class Settings : IPluginConfiguration
     public bool Descending { get; set; }
     public int BagSortKey { get; set; }
     public bool BagDescending { get; set; } = true;
+    public int GearPrimary { get; set; } = 2;
+    public int GearSecondary { get; set; }
+    public bool GearDescending { get; set; } = true;
     public bool SplitAtGaps { get; set; }
 }
 
@@ -41,12 +44,13 @@ public sealed partial class Plugin : IDalamudPlugin
     private int retainerPageSize = 35;
     private int section;
     private Layout layout;
+    private bool allGearTabs, browseGear;
     private bool open, markMode, armed, consent, retainer, fault;
     private string note = "", filter = "";
     private long nextScan, lastDraw, sortCooldown;
     private long previousDraw;
     private string retainerName = "";
-    private (Scope scope, string[] commands)? sort;
+    private (Scope scope, string[] commands, GearTab? tab)? sort;
     private Vector2 anchor;
     private string? blockedNote;
     private int mapped, retainerMapped;
@@ -68,12 +72,14 @@ public sealed partial class Plugin : IDalamudPlugin
         cfg.Safety.Locked ??= new();
         cfg.Primary = Math.Clamp(cfg.Primary, 0, SortPlan.Names.Length - 1);
         cfg.Secondary = Math.Clamp(cfg.Secondary, 0, SortPlan.Names.Length);
+        cfg.GearPrimary = Math.Clamp(cfg.GearPrimary, 0, SortPlan.Names.Length - 1);
+        cfg.GearSecondary = Math.Clamp(cfg.GearSecondary, 0, SortPlan.Names.Length);
         cfg.BagSortKey = Math.Clamp(cfg.BagSortKey, 0, BagPlan.Names.Length - 1);
         layout = cfg.SplitAtGaps ? Layout.SeparateBlocks : Layout.EachBag;
         game = new Game(client, player, conditions, gui, data);
         commands.AddHandler(Command, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open InventoryPlus with your bags. /invplus market opens Universalis estimates. /invplus stop cancels pending actions."
+            HelpMessage = "Open InventoryPlus with your bags or Armoury Chest. /invplus market opens Universalis estimates. /invplus stop cancels pending actions."
         });
         framework.Update += Update;
         menus.OnMenuOpened += OnMenu;
@@ -99,7 +105,7 @@ public sealed partial class Plugin : IDalamudPlugin
         fault = false;
         if (!game.TryScope(out _, out _))
         {
-            chat.Print("[InventoryPlus] Open your inventory or the retainer's inventory, then use /invplus.");
+            chat.Print("[InventoryPlus] Open your inventory, Armoury Chest or retainer inventory, then use /invplus.");
             return;
         }
         open = true;
@@ -114,7 +120,8 @@ public sealed partial class Plugin : IDalamudPlugin
         }
         else if (args.Trim().Equals("market", StringComparison.OrdinalIgnoreCase))
         {
-            if (!game.TryScope(out _, out _)) { chat.Print("[InventoryPlus] Open your bags first."); return; }
+            if (!game.TryScope(out var current, out _) || current.Armoury)
+            { chat.Print("[InventoryPlus] Close the Armoury Chest and open your bags first."); return; }
             fault = false;
             OpenMarket();
         }
@@ -147,6 +154,7 @@ public sealed partial class Plugin : IDalamudPlugin
         retainerPageSize = 35;
         section = 0;
         layout = cfg.SplitAtGaps ? Layout.SeparateBlocks : Layout.EachBag;
+        allGearTabs = browseGear = false;
         armed = markMode = retainer = open = false;
         filter = "";
         sortCooldown = 0;
@@ -175,6 +183,12 @@ public sealed partial class Plugin : IDalamudPlugin
                 scope = current;
                 if (scope.Retainer != 0) retainerName = game.RetainerName;
             }
+            if (scope.Armoury && bags.Tab != game.CurrentTab())
+            {
+                nextScan = 0;
+                drag = null;
+                mapped = 0;
+            }
             if (marketClick != null) ApplyMarketClick(game.Read, game.Busy());
             if ((active != null || sort != null || arranging != null) && now - lastDraw > 1000)
             {
@@ -198,7 +212,8 @@ public sealed partial class Plugin : IDalamudPlugin
             if (sort is {} request)
             {
                 sort = null;
-                if (!armed || scope != request.scope || game.Busy()) { note = "Sorting cancelled."; return; }
+                if (!armed || scope != request.scope || game.Busy() ||
+                    (request.tab != null && request.tab != game.CurrentTab())) { note = "Sorting cancelled."; return; }
                 selection.Clear();
                 game.Sort(request.commands);
                 sortCooldown = now + 1200;
@@ -215,7 +230,7 @@ public sealed partial class Plugin : IDalamudPlugin
             }
             if (now >= nextScan && (open || marketOpen || selection.Marked.Count != 0 || needGrid))
             {
-                bags = game.Scan(scope);
+                bags = game.Scan(scope, selection.Marked.Keys);
                 int before = selection.Marked.Count;
                 selection.RemoveChanged(bags.All);
                 if (selection.Marked.Count != before)
@@ -232,9 +247,10 @@ public sealed partial class Plugin : IDalamudPlugin
     private void OnMenu(IMenuOpenedArgs args)
     {
         if (fault || scope == default || !Idle || args.Target is not MenuTargetInventory menu ||
-            menu.TargetItem is not {} item || item.IsEmpty || item.InventorySlot >= 35) return;
+            menu.TargetItem is not {} item || item.IsEmpty) return;
         var slot = new Slot((int)item.ContainerType, (int)item.InventorySlot);
-        if (!slot.Supported || slot.IsRetainer && scope.Retainer == 0) return;
+        if (!slot.Supported || slot.IsArmoury != scope.Armoury || slot.IsRetainer && scope.Retainer == 0 ||
+            slot.IsArmoury && slot.Container != game.CurrentTab()?.Container) return;
         var (_, live) = game.Read(slot);
         if (live == null || live.Key.Id != item.BaseItemId || live.Key.Count != item.Quantity ||
             live.Key.Hq != item.IsHq) return;

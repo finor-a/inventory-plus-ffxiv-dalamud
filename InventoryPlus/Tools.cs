@@ -122,28 +122,60 @@ public sealed partial class Plugin
         else ImGui.TextDisabled("Uses the current game order. Ties keep their order. Hover a preview row for the full bag.");
     }
 
+    private void NativeSortOptions(bool gear)
+    {
+        ImGui.TextColored(Mint, gear ? "ARMOURY CHEST" : "GAME SORT");
+        ImGui.Separator();
+        int first = gear ? cfg.GearPrimary : cfg.Primary;
+        int then = gear ? cfg.GearSecondary : cfg.Secondary;
+        bool desc = gear ? cfg.GearDescending : cfg.Descending;
+        ImGui.SetNextItemWidth(Unit * 13);
+        bool edit = ImGui.Combo("First", ref first, SortPlan.Names, SortPlan.Names.Length);
+        edit |= ImGui.Checkbox("Descending", ref desc);
+        ImGui.SetNextItemWidth(Unit * 13);
+        edit |= ImGui.Combo("Then (asc)", ref then, SecondaryNames, SecondaryNames.Length);
+        if (!edit) return;
+        if (gear) { cfg.GearPrimary = first; cfg.GearSecondary = then; cfg.GearDescending = desc; }
+        else { cfg.Primary = first; cfg.Secondary = then; cfg.Descending = desc; }
+        Save();
+    }
+
+    private void ArmourySort()
+    {
+        if (bags.Tab is not {} tab)
+        {
+            ImGui.TextWrapped("Open an equipment tab in the Armoury Chest. Soul crystals are excluded from selection.");
+            return;
+        }
+        Columns("armourySort", () =>
+        {
+            NativeSortOptions(true);
+        }, () =>
+        {
+            if (ImGui.RadioButton($"Current tab: {tab.Name}", !allGearTabs)) allGearTabs = false;
+            if (ImGui.RadioButton("Entire Armoury Chest", allGearTabs)) allGearTabs = true;
+            ImGui.BeginDisabled(!armed || !Idle || lastDraw < sortCooldown || bags.Bags.Length == 0);
+            if (ActionButton(allGearTabs ? "Sort all tabs" : $"Sort {tab.Name}", true))
+                sort = (scope, SortPlan.GearCommands(allGearTabs ? null : tab, cfg.GearPrimary,
+                    cfg.GearDescending, cfg.GearSecondary - 1), tab);
+            ImGui.EndDisabled();
+            if (!armed) ImGui.TextColored(Gold, "Enable Live actions first.");
+        }, 19.8f, 5.6f);
+        ImGui.TextWrapped("Clears marks and replaces the game's /itemsort rules for the chosen target. Gear stays in its own tab.");
+    }
+
     private void GlobalControls()
     {
         Columns("globalSort", () =>
         {
-            ImGui.TextColored(Mint, "GAME SORT");
-            ImGui.Separator();
-            int first = cfg.Primary;
-            int then = cfg.Secondary;
-            bool desc = cfg.Descending;
-            ImGui.SetNextItemWidth(Unit * 13);
-            bool edit = ImGui.Combo("First", ref first, SortPlan.Names, SortPlan.Names.Length);
-            edit |= ImGui.Checkbox("Descending", ref desc);
-            ImGui.SetNextItemWidth(Unit * 13);
-            edit |= ImGui.Combo("Then (asc)", ref then, SecondaryNames, SecondaryNames.Length);
-            if (edit) { cfg.Primary = first; cfg.Secondary = then; cfg.Descending = desc; Save(); }
+            NativeSortOptions(false);
         }, () =>
         {
             ImGui.TextColored(Coral, "ALL BAGS TOGETHER");
             ImGui.TextWrapped("Clears marks and replaces /itemsort rules. This may fill gaps and mix groups.");
             ImGui.BeginDisabled(!armed || !Idle || lastDraw < sortCooldown || bags.Order(retainer).Length == 0);
             if (ActionButton(retainer ? "Sort all retainer bags" : "Sort all my bags", true))
-                sort = (scope, SortPlan.Commands(retainer, cfg.Primary, cfg.Descending, cfg.Secondary - 1));
+                sort = (scope, SortPlan.Commands(retainer, cfg.Primary, cfg.Descending, cfg.Secondary - 1), null);
             ImGui.EndDisabled();
             if (!armed) ImGui.TextColored(Gold, "Enable Live actions first.");
         }, 19.8f, 5.6f);
@@ -186,7 +218,7 @@ public sealed partial class Plugin
             ImGui.PushStyleColor(ImGuiCol.CheckMark, Coral);
             changed |= ImGui.Checkbox("Allow discarding unique items", ref allowUniqueDiscard);
             ImGui.PopStyleColor(2);
-            Hint("Only applies to Discard in your own bags. All other protections still apply.\nUnique items cannot be sold through InventoryPlus.");
+            Hint("Only applies to Discard in your bags and Armoury Chest. All other protections still apply.\nUnique items cannot be sold through InventoryPlus.");
         }, () =>
         {
             ImGui.TextColored(Mint, "LOCKS & DISPLAY");

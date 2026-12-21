@@ -53,6 +53,16 @@ https://raw.githubusercontent.com/finor-a/inventory-plus-ffxiv-dalamud/master/re
 
 ## Inventory tools
 
+### Armoury Chest
+
+Open the Armoury Chest and use **Select +** or `/invplus`. Close shops and retainer storage first. When both your regular inventory and the chest are open, the chest takes priority.
+
+- **Select gear.** Ctrl-click items, Shift-click a range, or drag in **Select mode**. **Browse tab** lets you mark pieces by name and item level, even when the native grid cannot be verified. **Add matches** affects only the current tab. Marks stay selected across tabs.
+- **Sort gear.** Choose **Current tab** or **Entire Armoury Chest**. The default is **Item level** descending. You can also sort by equipment level, HQ, materia or spiritbond and add a second condition. With **Live actions** enabled, sorting immediately clears marks and replaces the game's sort rules for that target.
+- **Review discards.** Equipment protection is on by default. Review **Protection**, then use **Discard gear** to see eligible pieces across all marked tabs. Gear sets, locked types, melded gear, dyed gear and glamoured items stay protected. Worn equipment and soul crystals cannot be marked. Check each name and item level before confirming. Discards cannot be undone.
+
+Close the chest to return to regular bags and Market value.
+
 ### Select stacks and manage retainers
 
 Use **Ctrl + click** to pick individual stacks, **Shift + click** to extend a range, or drag a rectangle in **Select mode**. Marks stay in place when you change the search. Check **Selected** for the complete list before confirming anything.
@@ -62,6 +72,7 @@ Use **Ctrl + click** to pick individual stacks, **Shift + click** to extend a ra
 | Where you are | What you can do |
 | --- | --- |
 | Your inventory | Review full stacks for discard |
+| Armoury Chest | Sort gear or review marked pieces for discard |
 | Regular gil shop | Sell selected stacks to the vendor |
 | Summoning bell → Entrust or withdraw items | Entrust, retrieve or use **Have Retainer Sell Items** at NPC prices |
 
@@ -101,7 +112,7 @@ Unique items are protected from sale. Discarding eligible unique items requires 
 
 | Command or gesture | Action |
 | --- | --- |
-| `/invplus` or **Select +** | Open the toolbar with your bags open |
+| `/invplus` or **Select +** | Open the toolbar with your bags or Armoury Chest open |
 | `/invplus market` | Open the price list |
 | `/invplus stop` | Cancel pending requests. Anything already sent can still complete |
 | **Ctrl + click** | Toggle one stack |

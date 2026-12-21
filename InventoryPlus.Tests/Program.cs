@@ -58,6 +58,61 @@ Check(GridMatch.FindPage(icons, retainer) == 140, "last retainer item in five-pa
 var icons25 = new int[25];
 icons25[24] = 124;
 Check(GridMatch.FindPage(icons25, retainer) == 150, "last retainer item in seven-page view");
+{
+    var chest = plain with { ArmouryWindow = 501 };
+    var safe = new Rules();
+    var ring = b with { Key = b.Key with { Slot = new Slot(3300, 49), Count = 1 }, Item = b.Item with { Gear = true, Level = 725 } };
+    var helm = ring with { Key = ring.Key with { Slot = new Slot(3201, 0) } };
+    Check(GearTab.Tabs.Length == 11 && GearTab.At(-1) == null && GearTab.At(11) == null &&
+        GearTab.Tabs.All(x => new Slot(x.Container, x.Capacity - 1).Supported && !new Slot(x.Container, x.Capacity).Supported),
+        "Armoury boundaries including 50-slot weapons and rings");
+    Check(new[] {1000, 3204, 3400, 32010}.All(x => !new Slot(x, 0).Supported) &&
+        !new Slot(3201, -1).Supported && !new Slot(0, 35).Supported, "equipped, waist, crystals and invalid slots excluded");
+    Check(safe.Block(ring, Operation.Discard, chest) == "Equipment", "Armoury preview starts protected");
+    safe.ProtectEquipment = false;
+    Check(safe.Block(ring, Operation.Discard, chest) == null && safe.Block(ring, Operation.Discard, plain) != null &&
+        safe.Block(a, Operation.Discard, chest) != null, "Armoury and ordinary inventories stay isolated");
+    Check(Enum.GetValues<Operation>().Where(op => op != Operation.Discard).All(op => safe.Block(ring, op, chest) != null)
+        && safe.Block(ring, Operation.Discard, shop) != null && safe.Block(ring, Operation.Entrust, ret) != null,
+        "Armoury never sells or transfers");
+    Check(safe.Block(helm with { Gearset = true }, Operation.Discard, chest) == "Gear set" &&
+        safe.Block(ring with { Key = ring.Key with { M2 = 4 } }, Operation.Discard, chest) == "Materia",
+        "Armoury gear set and materia protections");
+    var marks = new Selection();
+    var physicalGear = new Stack?[50];
+    physicalGear[49] = ring;
+    var permutation = Enumerable.Range(0, 50).ToArray();
+    (permutation[49], permutation[45]) = (permutation[45], permutation[49]);
+    var ringGrid = GridMatch.GearOrder(physicalGear, permutation)!;
+    Check(ringGrid[45] == ring && ringGrid[49] == null, "Armoury maps the final physical ring slot");
+    permutation[49] = 49;
+    Check(GridMatch.GearOrder(physicalGear, permutation) == null, "Armoury rejects duplicate slots");
+    permutation[49] = 50;
+    Check(GridMatch.GearOrder(physicalGear, permutation) == null &&
+        GridMatch.GearOrder(physicalGear, permutation.AsSpan(1)) == null, "Armoury rejects out of bounds and partial orders");
+    var ringIcons = new int[50];
+    ringIcons[45] = (int)ring.Item.Icon;
+    Check(GridMatch.FindPage(ringIcons, ringGrid) == 0, "Armoury matches display order independently of physical slot");
+    marks.Click(ring, ringGrid, false, "");
+    marks.Click(helm, [helm], true, "");
+    Check(marks.Marked.Count == 2, "Armoury can mark multiple tabs");
+    var discard = new Batch(chest, Operation.Discard, [ring, helm]);
+    int gearCalls = 0;
+    string? Record(Stack item, Operation op) { gearCalls++; return null; }
+    discard.Tick(0, chest, safe, _ => (true, ring), false, Record);
+    discard.Tick(1, chest, safe, _ => (true, null), false, Record);
+    discard.Tick(600, chest, safe, _ => (true, helm with { Gearset = true }), false, Record);
+    Check(discard.Done == 1 && gearCalls == 1 && discard.Error == "Gear set", "Armoury rechecks protections mid-batch");
+    var closed = new Batch(chest, Operation.Discard, [helm]);
+    closed.Tick(0, plain, safe, _ => (true, helm), false, Record);
+    Check(closed.Error != null && gearCalls == 1, "closing Armoury cancels discard");
+    Check(SortPlan.GearCommands(GearTab.At(1), 2, true, 4).SequenceEqual(["/itemsort clear head",
+        "/itemsort condition head ilv des", "/itemsort condition head lv asc", "/itemsort execute head"]),
+        "Armoury native item level sort for one tab");
+    Check(SortPlan.GearCommands(null, 2, false, -1).SequenceEqual(["/itemsort clear armoury",
+        "/itemsort condition armoury ilv asc", "/itemsort execute armoury"]), "Armoury whole chest native sort");
+}
+
 var rules = new Rules();
 bool Block(Stack s, Operation action, Scope scope) => rules.Block(s, action, scope) != null;
 Check(!Block(a, Operation.Discard, plain), "ordinary item eligible");
@@ -69,7 +124,7 @@ Check(Block(a, Operation.Retrieve, ret) && !Block(r, Operation.Retrieve, ret), "
 Check(!Block(a, Operation.VendorSale, shop) && Block(r, Operation.VendorSale, shop), "vendor has access to player items only");
 Check(Block(a, Operation.Discard, shop) && Block(a, Operation.Discard, ret), "no discard in shops or at retainer");
 Check(Block(hq, Operation.Discard, plain) && !Block(hq, Operation.Entrust, ret), "HQ loss prevention permits transfer");
-Check(Block(a with { Key = a.Key with { Slot = new Slot(4, 1) } }, Operation.Discard, plain), "no armoury or equipped items");
+Check(Block(a with { Key = a.Key with { Slot = new Slot(4, 1) } }, Operation.Discard, plain), "unknown bag is not actionable");
 Check(Block(a with { Key = a.Key with { M4 = 1 } }, Operation.RetainerSale, ret), "last materia slot checked");
 Check(Block(a with { Key = a.Key with { Flags = 8 } }, Operation.Discard, plain), "collectables");
 Check(Block(a with { Key = a.Key with { Glamour = 123 } }, Operation.Discard, plain), "glamour");
